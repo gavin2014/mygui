@@ -18,7 +18,7 @@ func main() {
 	// Create an instance of the app structure
 	app := NewApp()
 	setting := setting.NewSettingsManager()
-	translator := translator.NewTranslatorService()
+	translator := translator.NewTranslatorService(setting)
 	sqlviewer := sqlviewer.NewSQLViewerService()
 
 	// Create application with options
