@@ -1,5 +1,5 @@
 <script>
-  import {ViewSQLFile} from '../../wailsjs/go/main/App.js'
+  import {ViewSQLFile} from '../../wailsjs/go/sqlviewer/SQLViewerService.js'
 
   let sqlFilePath = ""
   let sqlContent = ""

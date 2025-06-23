@@ -1,5 +1,5 @@
 <script>
-  import {Translate} from '../../wailsjs/go/main/App.js'
+  import {Translate} from '../../wailsjs/go/translator/TranslatorService.js'
 
   let translateText = ""
   let translateResult = ""

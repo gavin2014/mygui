@@ -46,7 +46,7 @@ func (s *SettingsManager) settingsPath() (string, error) {
 	return path, nil
 }
 
-func (s *SettingsManager) Load() error {
+func (s *SettingsManager) LoadSettings() error {
 	path, err := s.settingsPath()
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func (s *SettingsManager) Load() error {
 	return json.Unmarshal(data, &s.Config)
 }
 
-func (s *SettingsManager) Save(settings Settings) error {
+func (s *SettingsManager) SaveSettings(settings Settings) error {
 	s.Config = settings
 	data, err := json.MarshalIndent(s.Config, "", "  ")
 	if err != nil {

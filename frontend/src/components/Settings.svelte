@@ -1,6 +1,6 @@
 <script>
   // 导入后端API
-  import {SaveSettings} from '../../wailsjs/go/main/App.js'
+  import {SaveSettings, LoadSettings} from '../../wailsjs/go/setting/SettingsManager.js'
 
   // 通用设置
   let commonSettings = {

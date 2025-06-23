@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"mygui/backend/setting"
+	"mygui/backend/sqlviewer"
+	"mygui/backend/translator"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -16,6 +18,8 @@ func main() {
 	// Create an instance of the app structure
 	app := NewApp()
 	setting := setting.NewSettingsManager()
+	translator := translator.NewTranslatorService()
+	sqlviewer := sqlviewer.NewSQLViewerService()
 
 	// Create application with options
 	err := wails.Run(&options.App{
@@ -30,6 +34,8 @@ func main() {
 		Bind: []interface{}{
 			app,
 			setting,
+			translator,
+			sqlviewer,
 		},
 	})
 
