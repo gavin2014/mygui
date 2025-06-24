@@ -9,7 +9,11 @@
   async function handleTranslate() {
      if (translateText.trim() !== "") {
         translateResult = "正在翻译中...."
-        translateResult = await Translate(translateText)
+        if (translateText.length<500){
+            translateResult = await Translate(translateText)
+        }else{
+            translateResult = "超过最大长度500"
+        }
      }
   }
   onMount(() => {

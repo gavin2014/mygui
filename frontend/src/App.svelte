@@ -4,7 +4,7 @@
   import SQLViewer from './components/SQLViewer.svelte'
   import Settings from './components/Settings.svelte'
   import TodoList from './components/TodoList.svelte'
-  import { EventsOn } from '../wailsjs/runtime/runtime.js'
+  import { EventsOn,WindowSetDarkTheme } from '../wailsjs/runtime/runtime.js'
   import { GetSettings } from '../wailsjs/go/setting/SettingsManager.js'
   import { onMount } from 'svelte'
 
@@ -23,7 +23,7 @@
   }
 
   function applyTheme(theme) {
-    document.body.classList.toggle('dark', theme === 'dark')
+    WindowSetDarkTheme(theme)
   }
 
   onMount(async () => {
@@ -33,7 +33,7 @@
   EventsOn("translate", async (text) => {
       switchTool("translate")
       console.log(text)
-    });
+  });
 </script>
 
 <main>

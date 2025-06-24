@@ -66,6 +66,10 @@
     localStorage.setItem('tasks', JSON.stringify(tasks));
     localStorage.setItem('completedTasks', JSON.stringify(completedTasks));
   }
+  function deleteTask(taskId) {
+    completedTasks = completedTasks.filter(t => t.id !== taskId);
+    saveTasks();
+  }
 </script>
 
 <div class="tool-container">
@@ -106,7 +110,7 @@
         {:else}
           <span class="task-content">{task.content}</span>
         {/if}
-        
+
         <div class="task-actions">
           <span class="task-time">{task.createTime}</span>
           {#if !task.isEditing}
@@ -131,7 +135,10 @@
             <span>创建于: {task.createTime}</span>
             <span>完成于: {task.completeTime}</span>
           </div>
-          <button class="btn reverse-btn" on:click={() => toggleTaskCompletion(task.id, true)}>撤销</button>
+          <div class="task-actions right-actions">
+            <button class="btn" on:click={() => toggleTaskCompletion(task.id, true)}>撤销</button>
+            <button class="btn danger-btn" on:click={() => deleteTask(task.id)}>删除</button>
+          </div>
         </div>
       </div>
     {/each}
@@ -246,5 +253,22 @@
   h3 {
     margin: 0 0 16px 0;
     color: #2c3e50;
+  }
+
+  .right-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .danger-btn {
+    background-color: #ff4d4f;
+    color: white;
+    border: none;
+  }
+
+  .danger-btn:hover {
+    background-color: #d9363e;
   }
 </style>

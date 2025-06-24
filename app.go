@@ -7,6 +7,7 @@ import (
 	hook "github.com/robotn/gohook"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log"
+	"mygui/backend"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 type App struct {
 	ctx             context.Context
 	canQuitFlag     bool
+	bindContexts    []backend.BindContexts
 	settingsManager *setting.SettingsManager
 }
 
@@ -32,6 +34,10 @@ func (a *App) startup(ctx context.Context) {
 		a.canQuitFlag = true
 		runtime.Quit(ctx)
 	})
+	for _, b := range a.bindContexts {
+		b.BindContext(ctx)
+	}
+
 }
 func (a *App) domReady(ctx context.Context) {
 	a.ctx = ctx

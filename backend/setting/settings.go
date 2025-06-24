@@ -2,9 +2,12 @@ package setting
 
 import (
 	"encoding/json"
+	"errors"
 	"io/ioutil"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 type Common struct {
@@ -77,6 +80,10 @@ func (s *SettingsManager) loadSettings() error {
 }
 
 func (s *SettingsManager) SaveSettings(settings Settings) error {
+	changed := false
+	if s.Config.Common.AutoStart != settings.Common.AutoStart {
+		changed = true
+	}
 	s.Config = settings
 	data, err := json.MarshalIndent(s.Config, "", "  ")
 	if err != nil {
@@ -86,10 +93,47 @@ func (s *SettingsManager) SaveSettings(settings Settings) error {
 	if err != nil {
 		return err
 	}
-	return ioutil.WriteFile(path, data, 0644)
+	err = ioutil.WriteFile(path, data, 0644)
+	if err != nil {
+		return err
+	}
+	if changed {
+		ok := SetAutoStart(s.Config.Common.AutoStart)
+		if ok != "ok" {
+			return errors.New("设置开机启动失败")
+		}
+	}
+	return nil
 }
 
 func (s *SettingsManager) GetSettings() Settings {
 	s.loadSettings()
 	return s.Config
+}
+
+// 设置开机自启动
+func SetAutoStart(enable bool) string {
+	appName := "mygui"
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\\Microsoft\\Windows\\CurrentVersion\\Run`, registry.SET_VALUE)
+	if err != nil {
+		return err.Error()
+	}
+	defer k.Close()
+
+	exePath, _ := os.Executable()
+	exePath, _ = filepath.Abs(exePath)
+
+	if enable {
+		err = k.SetStringValue(appName, exePath)
+		if err != nil {
+			return err.Error()
+		}
+		return "ok"
+	} else {
+		err = k.DeleteValue(appName)
+		if err != nil && err != registry.ErrNotExist {
+			return err.Error()
+		}
+		return "ok"
+	}
 }

@@ -35,9 +35,6 @@
   })
 
 
-
-
-
   async function handleSave() {
     const settings = {
       common: commonSettings,
@@ -95,22 +92,7 @@
     </div>
   </section>
 
-  <!-- SQL查看器设置 -->
-  <section class="settings-section">
-    <h2>SQL查看器设置</h2>
-    <div class="setting-item">
-      <label>默认路径</label>
-      <input type="text" bind:value={sqlViewerSettings.defaultPath}>
-    </div>
-    <div class="setting-item">
-      <label>语法高亮</label>
-      <input type="checkbox" bind:checked={sqlViewerSettings.syntaxHighlight}>
-    </div>
-    <div class="setting-item">
-      <label>自动换行</label>
-      <input type="checkbox" bind:checked={sqlViewerSettings.wordWrap}>
-    </div>
-  </section>
+
 
   <div class="settings-actions">
     <button class="btn primary" on:click={handleSave}>保存设置</button>

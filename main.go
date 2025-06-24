@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log"
+	"mygui/backend"
 	"mygui/backend/setting"
 	"mygui/backend/sqlviewer"
 	"mygui/backend/translator"
@@ -26,6 +27,7 @@ func main() {
 	app := NewApp(settingManager)
 	translator := translator.NewTranslatorService(settingManager)
 	sqlviewer := sqlviewer.NewSQLViewerService()
+	app.bindContexts = []backend.BindContexts{sqlviewer}
 
 	AppMenu := menu.NewMenu()
 	AppMenu.AddText("退出", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
