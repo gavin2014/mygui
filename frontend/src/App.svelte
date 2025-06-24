@@ -5,6 +5,8 @@
   import Settings from './components/Settings.svelte'
   import TodoList from './components/TodoList.svelte'
   import { EventsOn } from '../wailsjs/runtime/runtime.js'
+  import { GetSettings } from '../wailsjs/go/setting/SettingsManager.js'
+  import { onMount } from 'svelte'
 
   // 工具配置
   const tools = [
@@ -19,6 +21,15 @@
   function switchTool(toolId) {
     currentTool = toolId
   }
+
+  function applyTheme(theme) {
+    document.body.classList.toggle('dark', theme === 'dark')
+  }
+
+  onMount(async () => {
+    const settings = await GetSettings()
+    applyTheme(settings.Common.theme)
+  })
   EventsOn("translate", async (text) => {
       switchTool("translate")
       console.log(text)

@@ -20,10 +20,11 @@ var assets embed.FS
 
 func main() {
 
-	// Create an instance of the app structure
-	app := NewApp()
-	setting := setting.NewSettingsManager()
-	translator := translator.NewTranslatorService(setting)
+	// Create an instance of the settings manager
+	settingManager := setting.NewSettingsManager()
+	// Create an instance of the app structure with settings
+	app := NewApp(settingManager)
+	translator := translator.NewTranslatorService(settingManager)
 	sqlviewer := sqlviewer.NewSQLViewerService()
 
 	AppMenu := menu.NewMenu()
@@ -46,7 +47,7 @@ func main() {
 		OnDomReady:       app.domReady,
 		Bind: []interface{}{
 			app,
-			setting,
+			settingManager,
 			translator,
 			sqlviewer,
 		},

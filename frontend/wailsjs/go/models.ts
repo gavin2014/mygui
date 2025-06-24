@@ -1,9 +1,8 @@
 export namespace setting {
 	
-	export class Common {
-	    theme: string;
-	    autoStart: boolean;
-	    shortcutKey: string;
+        export class Common {
+            theme: string;
+            autoStart: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Common(source);
@@ -11,11 +10,10 @@ export namespace setting {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.theme = source["theme"];
-	        this.autoStart = source["autoStart"];
-	        this.shortcutKey = source["shortcutKey"];
-	    }
-	}
+                this.theme = source["theme"];
+                this.autoStart = source["autoStart"];
+            }
+        }
 	export class SQLViewer {
 	    defaultPath: string;
 	    syntaxHighlight: boolean;
@@ -32,11 +30,13 @@ export namespace setting {
 	        this.wordWrap = source["wordWrap"];
 	    }
 	}
-	export class Translator {
-	    apiEndpoint: string;
-	    apiKey: string;
-	    model: string;
-	    httpProxy: string;
+        export class Translator {
+            apiEndpoint: string;
+            apiKey: string;
+            model: string;
+            httpProxy: string;
+            shortcutKey: string;
+            enableMiddleMouse: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Translator(source);
@@ -44,12 +44,14 @@ export namespace setting {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.apiEndpoint = source["apiEndpoint"];
-	        this.apiKey = source["apiKey"];
-	        this.model = source["model"];
-	        this.httpProxy = source["httpProxy"];
-	    }
-	}
+                this.apiEndpoint = source["apiEndpoint"];
+                this.apiKey = source["apiKey"];
+                this.model = source["model"];
+                this.httpProxy = source["httpProxy"];
+                this.shortcutKey = source["shortcutKey"];
+                this.enableMiddleMouse = source["enableMiddleMouse"];
+            }
+        }
 	export class Settings {
 	    Common: Common;
 	    Translator: Translator;

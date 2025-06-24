@@ -6,14 +6,15 @@
   // 初始化空对象，避免绑定时报错
   let commonSettings = {
     theme: 'light',
-    autoStart: false,
-    shortcutKey: ''
+    autoStart: false
   }
   let translatorSettings = {
     apiEndpoint: '',
     apiKey: '',
     model: '',
-    httpProxy: ''
+    httpProxy: '',
+    shortcutKey: 'alt+x',
+    enableMiddleMouse: true
   }
   let sqlViewerSettings = {
     defaultPath: '',
@@ -21,11 +22,16 @@
     wordWrap: false
   }
 
+  function applyTheme(theme) {
+    document.body.classList.toggle('dark', theme === 'dark')
+  }
+
   onMount(async () => {
     const settings = await GetSettings()
     commonSettings = settings.Common
     translatorSettings = settings.Translator
     sqlViewerSettings = settings.SQLViewer
+    applyTheme(commonSettings.theme)
   })
 
 
@@ -39,6 +45,7 @@
       sqlViewer: sqlViewerSettings
     }
     await SaveSettings(settings)
+    applyTheme(commonSettings.theme)
   }
 </script>
 
@@ -56,10 +63,6 @@
     <div class="setting-item">
       <label>开机自启</label>
       <input type="checkbox" bind:checked={commonSettings.autoStart}>
-    </div>
-    <div class="setting-item">
-      <label>快捷键</label>
-      <input type="text" bind:value={commonSettings.shortcutKey}>
     </div>
   </section>
 
@@ -81,6 +84,14 @@
     <div class="setting-item">
       <label>HTTP代理</label>
       <input type="text" bind:value={translatorSettings.httpProxy} placeholder="http://127.0.0.1:1080">
+    </div>
+    <div class="setting-item">
+      <label>快捷键</label>
+      <input type="text" bind:value={translatorSettings.shortcutKey}>
+    </div>
+    <div class="setting-item">
+      <label>启用鼠标中键</label>
+      <input type="checkbox" bind:checked={translatorSettings.enableMiddleMouse}>
     </div>
   </section>
 
