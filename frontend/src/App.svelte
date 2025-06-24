@@ -4,6 +4,7 @@
   import SQLViewer from './components/SQLViewer.svelte'
   import Settings from './components/Settings.svelte'
   import TodoList from './components/TodoList.svelte'
+  import { EventsOn } from '../wailsjs/runtime/runtime.js'
 
   // 工具配置
   const tools = [
@@ -18,14 +19,18 @@
   function switchTool(toolId) {
     currentTool = toolId
   }
+  EventsOn("translate", async (text) => {
+      switchTool("translate")
+      console.log(text)
+    });
 </script>
 
 <main>
   <div class="app-container">
     <nav class="sidebar">
       {#each tools as tool}
-        <button 
-          class="nav-btn" 
+        <button
+          class="nav-btn"
           class:active={currentTool === tool.id}
           on:click={() => switchTool(tool.id)}
         >

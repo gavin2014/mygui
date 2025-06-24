@@ -7,23 +7,26 @@ import (
 	"path/filepath"
 )
 
+type Common struct {
+	Theme       string `json:"theme"`
+	AutoStart   bool   `json:"autoStart"`
+	ShortcutKey string `json:"shortcutKey"`
+}
+type Translator struct {
+	APIEndpoint string `json:"apiEndpoint"`
+	APIKey      string `json:"apiKey"`
+	Model       string `json:"model"`
+	HTTPProxy   string `json:"httpProxy"`
+}
+type SQLViewer struct {
+	DefaultPath     string `json:"defaultPath"`
+	SyntaxHighlight bool   `json:"syntaxHighlight"`
+	WordWrap        bool   `json:"wordWrap"`
+}
 type Settings struct {
-	Common struct {
-		Theme       string `json:"theme"`
-		AutoStart   bool   `json:"autoStart"`
-		ShortcutKey string `json:"shortcutKey"`
-	}
-	Translator struct {
-		APIEndpoint string `json:"apiEndpoint"`
-		APIKey      string `json:"apiKey"`
-		Model       string `json:"model"`
-		HTTPProxy   string `json:"httpProxy"`
-	}
-	SQLViewer struct {
-		DefaultPath     string `json:"defaultPath"`
-		SyntaxHighlight bool   `json:"syntaxHighlight"`
-		WordWrap        bool   `json:"wordWrap"`
-	}
+	Common     Common
+	Translator Translator
+	SQLViewer  SQLViewer
 }
 
 type SettingsManager struct {
@@ -31,9 +34,9 @@ type SettingsManager struct {
 }
 
 func NewSettingsManager() *SettingsManager {
-	return &SettingsManager{
-		Config: Settings{ /* 默认值设置 */ },
-	}
+	s := &SettingsManager{}
+	s.loadSettings()
+	return s
 }
 
 func (s *SettingsManager) settingsPath() (string, error) {
@@ -46,7 +49,7 @@ func (s *SettingsManager) settingsPath() (string, error) {
 	return path, nil
 }
 
-func (s *SettingsManager) LoadSettings() error {
+func (s *SettingsManager) loadSettings() error {
 	path, err := s.settingsPath()
 	if err != nil {
 		return err
@@ -72,4 +75,9 @@ func (s *SettingsManager) SaveSettings(settings Settings) error {
 		return err
 	}
 	return ioutil.WriteFile(path, data, 0644)
+}
+
+func (s *SettingsManager) GetSettings() Settings {
+	s.loadSettings()
+	return s.Config
 }

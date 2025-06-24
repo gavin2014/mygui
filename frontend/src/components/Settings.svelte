@@ -1,28 +1,36 @@
 <script>
   // 导入后端API
-  import {SaveSettings, LoadSettings} from '../../wailsjs/go/setting/SettingsManager.js'
+  import { onMount } from 'svelte'
+  import {SaveSettings, GetSettings} from '../../wailsjs/go/setting/SettingsManager.js'
 
-  // 通用设置
+  // 初始化空对象，避免绑定时报错
   let commonSettings = {
     theme: 'light',
     autoStart: false,
-    shortcutKey: 'Alt+Space'
+    shortcutKey: ''
   }
-
-  // 翻译设置
   let translatorSettings = {
-    apiEndpoint: 'https://api.example.com/translate',
+    apiEndpoint: '',
     apiKey: '',
-    model: 'default',
+    model: '',
     httpProxy: ''
   }
-
-  // SQL查看器设置
   let sqlViewerSettings = {
     defaultPath: '',
     syntaxHighlight: true,
-    wordWrap: true
+    wordWrap: false
   }
+
+  onMount(async () => {
+    const settings = await GetSettings()
+    commonSettings = settings.Common
+    translatorSettings = settings.Translator
+    sqlViewerSettings = settings.SQLViewer
+  })
+
+
+
+
 
   async function handleSave() {
     const settings = {

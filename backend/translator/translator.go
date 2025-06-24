@@ -53,7 +53,10 @@ func (t *TranslatorService) initClient() {
 // Translate sends the text to the configured LLM model and returns the
 // translated result. The target language is specified by `targetLang`. If any
 // error occurs the error message is returned to the caller.
-func (t *TranslatorService) Translate(text string, targetLang string) string {
+var lastPrompt = ""
+var lastResult = ""
+
+func (t *TranslatorService) Translate(text string) string {
 	if t.client == nil {
 		t.initClient()
 	}
@@ -67,16 +70,19 @@ func (t *TranslatorService) Translate(text string, targetLang string) string {
 		model = "gemini-pro"
 	}
 
-	prompt := "Translate the following text"
-	if targetLang != "" {
-		prompt += " to " + targetLang
-	}
-	prompt += ":\n" + text
+	prompt := "你是一个翻译助手。如果用户提供的是非中文资料请将用户提供的原始文本翻译成中文，" +
+		"如果用户提供的是中文资料请将其翻译成英文，并保持原始格式。如果是代码，请保留代码结构。注意不要有任何多余的解释，直接返回翻译结果。"
 
+	prompt = fmt.Sprintf("%s\n这是需要你翻译的内容：%s", prompt, text)
+	if lastPrompt == prompt {
+		return lastResult
+	}
+	println(prompt)
 	resp, err := t.client.Models.GenerateContent(context.Background(), model, genai.Text(prompt), nil)
 	if err != nil {
 		return err.Error()
 	}
-
-	return resp.Text()
+	lastPrompt = prompt
+	lastResult = resp.Text()
+	return lastResult
 }

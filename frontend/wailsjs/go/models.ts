@@ -1,12 +1,59 @@
 export namespace setting {
 	
+	export class Common {
+	    theme: string;
+	    autoStart: boolean;
+	    shortcutKey: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Common(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.theme = source["theme"];
+	        this.autoStart = source["autoStart"];
+	        this.shortcutKey = source["shortcutKey"];
+	    }
+	}
+	export class SQLViewer {
+	    defaultPath: string;
+	    syntaxHighlight: boolean;
+	    wordWrap: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SQLViewer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.defaultPath = source["defaultPath"];
+	        this.syntaxHighlight = source["syntaxHighlight"];
+	        this.wordWrap = source["wordWrap"];
+	    }
+	}
+	export class Translator {
+	    apiEndpoint: string;
+	    apiKey: string;
+	    model: string;
+	    httpProxy: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Translator(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.apiEndpoint = source["apiEndpoint"];
+	        this.apiKey = source["apiKey"];
+	        this.model = source["model"];
+	        this.httpProxy = source["httpProxy"];
+	    }
+	}
 	export class Settings {
-	    // Go type: struct { Theme string "json:\"theme\""; AutoStart bool "json:\"autoStart\""; ShortcutKey string "json:\"shortcutKey\"" }
-	    Common: any;
-	    // Go type: struct { APIEndpoint string "json:\"apiEndpoint\""; APIKey string "json:\"apiKey\""; Model string "json:\"model\""; HTTPProxy string "json:\"httpProxy\"" }
-	    Translator: any;
-	    // Go type: struct { DefaultPath string "json:\"defaultPath\""; SyntaxHighlight bool "json:\"syntaxHighlight\""; WordWrap bool "json:\"wordWrap\"" }
-	    SQLViewer: any;
+	    Common: Common;
+	    Translator: Translator;
+	    SQLViewer: SQLViewer;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -14,9 +61,9 @@ export namespace setting {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.Common = this.convertValues(source["Common"], Object);
-	        this.Translator = this.convertValues(source["Translator"], Object);
-	        this.SQLViewer = this.convertValues(source["SQLViewer"], Object);
+	        this.Common = this.convertValues(source["Common"], Common);
+	        this.Translator = this.convertValues(source["Translator"], Translator);
+	        this.SQLViewer = this.convertValues(source["SQLViewer"], SQLViewer);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -1,32 +1,40 @@
 <script>
   import {Translate} from '../../wailsjs/go/translator/TranslatorService.js'
+  import { onMount } from "svelte";
+  import { EventsOn } from '../../wailsjs/runtime/runtime.js'
 
   let translateText = ""
   let translateResult = ""
-  let targetLang = ""
 
   async function handleTranslate() {
-    translateResult = await Translate(translateText, targetLang)
+     if (translateText.trim() !== "") {
+        translateResult = "正在翻译中...."
+        translateResult = await Translate(translateText)
+     }
   }
+  onMount(() => {
+    EventsOn("translate", async (text) => {
+      translateText = text
+      translateText = translateText  // 👈 这行会触发 Svelte 更新
+      translateResult = ""
+      await handleTranslate()
+    });
+  });
 </script>
 
 <div class="tool-container">
-  <textarea 
-    bind:value={translateText} 
-    class="textarea" 
+  <textarea
+    bind:value={translateText}
+    class="textarea"
     placeholder="请输入要翻译的文本"
   ></textarea>
   <div class="controls">
-    <select bind:value={targetLang}>
-      <option value="">自动检测</option>
-      <option value="en">English</option>
-      <option value="zh">中文</option>
-    </select>
     <button class="btn primary" on:click={handleTranslate}>翻译</button>
   </div>
-  <textarea 
-    class="textarea result" 
-    readonly 
+  <textarea
+    class="textarea result"
+    rows="10"
+    readonly
     value={translateResult}
     placeholder="翻译结果"
   ></textarea>

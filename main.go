@@ -1,41 +1,66 @@
 package main
 
 import (
+	"context"
 	"embed"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/menu"
+	"github.com/wailsapp/wails/v2/pkg/menu/keys"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"log"
 	"mygui/backend/setting"
 	"mygui/backend/sqlviewer"
 	"mygui/backend/translator"
-
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
+
 	// Create an instance of the app structure
 	app := NewApp()
 	setting := setting.NewSettingsManager()
 	translator := translator.NewTranslatorService(setting)
 	sqlviewer := sqlviewer.NewSQLViewerService()
 
+	AppMenu := menu.NewMenu()
+	AppMenu.AddText("退出", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
+		app.canQuitFlag = true
+		runtime.Quit(app.ctx)
+	})
+
 	// Create application with options
 	err := wails.Run(&options.App{
 		Title:  "个人工具集",
 		Width:  1024,
 		Height: 768,
+		Menu:   AppMenu, // reference the menu above
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        app.startup,
+		OnDomReady:       app.domReady,
 		Bind: []interface{}{
 			app,
 			setting,
 			translator,
 			sqlviewer,
+		},
+		// ✅ 添加拦截关闭
+		OnBeforeClose: func(ctx context.Context) (prevent bool) {
+			if app.canQuitFlag {
+				log.Println("拦截到关闭窗口，直接关闭")
+				return false
+			} else {
+				log.Println("拦截到关闭窗口，转为隐藏")
+				runtime.Hide(ctx)
+				// ✅ 返回 true 表示“阻止关闭”
+				return true
+			}
 		},
 	})
 
