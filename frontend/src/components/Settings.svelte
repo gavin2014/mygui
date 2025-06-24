@@ -51,15 +51,15 @@
   <section class="settings-section">
     <h2>通用设置</h2>
     <div class="setting-item">
-      <label>主题</label>
-      <select bind:value={commonSettings.theme}>
+      <label for="theme-select">主题</label>
+      <select id="theme-select" bind:value={commonSettings.theme}>
         <option value="light">浅色</option>
         <option value="dark">深色</option>
       </select>
     </div>
     <div class="setting-item">
-      <label>开机自启</label>
-      <input type="checkbox" bind:checked={commonSettings.autoStart}>
+      <label for="autostart-checkbox">开机自启</label>
+      <input id="autostart-checkbox" type="checkbox" bind:checked={commonSettings.autoStart}>
     </div>
   </section>
 
@@ -67,28 +67,28 @@
   <section class="settings-section">
     <h2>翻译设置</h2>
     <div class="setting-item">
-      <label>API地址</label>
-      <input type="text" bind:value={translatorSettings.apiEndpoint}>
+      <label for="api-endpoint">API地址</label>
+      <input id="api-endpoint" type="text" bind:value={translatorSettings.apiEndpoint}>
     </div>
     <div class="setting-item">
-      <label>API密钥</label>
-      <input type="password" bind:value={translatorSettings.apiKey}>
+      <label for="api-key">API密钥</label>
+      <input id="api-key" type="password" bind:value={translatorSettings.apiKey}>
     </div>
     <div class="setting-item">
-      <label>翻译模型</label>
-      <input type="text" bind:value={translatorSettings.model}>
+      <label for="model-input">翻译模型</label>
+      <input id="model-input" type="text" bind:value={translatorSettings.model}>
     </div>
     <div class="setting-item">
-      <label>HTTP代理</label>
-      <input type="text" bind:value={translatorSettings.httpProxy} placeholder="http://127.0.0.1:1080">
+      <label for="http-proxy">HTTP代理</label>
+      <input id="http-proxy" type="text" bind:value={translatorSettings.httpProxy} placeholder="http://127.0.0.1:1080">
     </div>
     <div class="setting-item">
-      <label>快捷键</label>
-      <input type="text" bind:value={translatorSettings.shortcutKey}>
+      <label for="shortcut-key">快捷键</label>
+      <input id="shortcut-key" type="text" bind:value={translatorSettings.shortcutKey}>
     </div>
     <div class="setting-item">
-      <label>启用鼠标中键</label>
-      <input type="checkbox" bind:checked={translatorSettings.enableMiddleMouse}>
+      <label for="enable-middle-mouse">启用鼠标中键</label>
+      <input id="enable-middle-mouse" type="checkbox" bind:checked={translatorSettings.enableMiddleMouse}>
     </div>
   </section>
 
