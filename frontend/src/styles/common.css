@@ -11,10 +11,20 @@
   max-width: 800px;
   margin: 0 auto;
 }
+body.dark .tool-container {
+  background: #2f2f2f;
+  color: #f0f0f0;
+}
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* 输入组 */
@@ -92,15 +102,17 @@
 
 .sql-content {
   min-height: 200px;
-  font-family: 'Consolas', monospace;
+  font-family: "Consolas", monospace;
   background-color: #fafafa;
 }
 
-.input:hover, .textarea:hover {
+.input:hover,
+.textarea:hover {
   border-color: #40a9ff;
 }
 
-.input:focus, .textarea:focus {
+.input:focus,
+.textarea:focus {
   border-color: #1890ff;
   box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2);
   outline: none;

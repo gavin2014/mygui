@@ -8,15 +8,16 @@ import (
 )
 
 type Common struct {
-	Theme       string `json:"theme"`
-	AutoStart   bool   `json:"autoStart"`
-	ShortcutKey string `json:"shortcutKey"`
+	Theme     string `json:"theme"`
+	AutoStart bool   `json:"autoStart"`
 }
 type Translator struct {
-	APIEndpoint string `json:"apiEndpoint"`
-	APIKey      string `json:"apiKey"`
-	Model       string `json:"model"`
-	HTTPProxy   string `json:"httpProxy"`
+	APIEndpoint       string `json:"apiEndpoint"`
+	APIKey            string `json:"apiKey"`
+	Model             string `json:"model"`
+	HTTPProxy         string `json:"httpProxy"`
+	ShortcutKey       string `json:"shortcutKey"`
+	EnableMiddleMouse bool   `json:"enableMiddleMouse"`
 }
 type SQLViewer struct {
 	DefaultPath     string `json:"defaultPath"`
@@ -36,6 +37,17 @@ type SettingsManager struct {
 func NewSettingsManager() *SettingsManager {
 	s := &SettingsManager{}
 	s.loadSettings()
+	// 设置默认值
+	if s.Config.Common.Theme == "" {
+		s.Config.Common.Theme = "light"
+	}
+	if s.Config.Translator.ShortcutKey == "" {
+		s.Config.Translator.ShortcutKey = "alt+x"
+	}
+	if !s.Config.Translator.EnableMiddleMouse {
+		// 默认开启鼠标中键
+		s.Config.Translator.EnableMiddleMouse = true
+	}
 	return s
 }
 

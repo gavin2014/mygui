@@ -7,16 +7,20 @@ import (
 	hook "github.com/robotn/gohook"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log"
+	"strings"
 	"time"
+
+	"mygui/backend/setting"
 )
 
 type App struct {
-	ctx         context.Context
-	canQuitFlag bool
+	ctx             context.Context
+	canQuitFlag     bool
+	settingsManager *setting.SettingsManager
 }
 
-func NewApp() *App {
-	return &App{}
+func NewApp(manager *setting.SettingsManager) *App {
+	return &App{settingsManager: manager}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -32,6 +36,9 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) domReady(ctx context.Context) {
 	a.ctx = ctx
 
+	cfg := a.settingsManager.GetSettings().Translator
+	hotkey := strings.Split(strings.ToLower(cfg.ShortcutKey), "+")
+
 	go func() {
 		// 注册 Esc 最小化
 		hook.Register(hook.KeyUp, []string{"esc"}, func(e hook.Event) {
@@ -40,27 +47,31 @@ func (a *App) domReady(ctx context.Context) {
 			runtime.WindowSetAlwaysOnTop(a.ctx, false)
 		})
 
-		// 注册 Alt + X 显示窗口并翻译剪贴板
-		hook.Register(hook.KeyUp, []string{"alt", "x"}, func(e hook.Event) {
-			log.Println("按下 Alt+X，还原显示窗口")
-			runtime.Show(a.ctx)
-			runtime.WindowSetAlwaysOnTop(a.ctx, true)
-			text, err := runtime.ClipboardGetText(a.ctx)
-			if err != nil {
-				log.Println("剪贴板读取失败:", err)
-				return
-			}
-			runtime.EventsEmit(a.ctx, "translate", text)
-		})
-		hook.Register(hook.MouseDown, []string{""}, func(e hook.Event) {
-			if e.Button == hook.MouseMap["center"] {
-				log.Println("按下 鼠标中键，还原显示窗口")
-				txt := getSelectedTextViaRobotGo()
-				runtime.EventsEmit(a.ctx, "translate", txt)
+		// 注册快捷键显示窗口并翻译剪贴板
+		if len(hotkey) > 0 {
+			hook.Register(hook.KeyUp, hotkey, func(e hook.Event) {
+				log.Printf("按下 %s，还原显示窗口", cfg.ShortcutKey)
 				runtime.Show(a.ctx)
 				runtime.WindowSetAlwaysOnTop(a.ctx, true)
-			}
-		})
+				text, err := runtime.ClipboardGetText(a.ctx)
+				if err != nil {
+					log.Println("剪贴板读取失败:", err)
+					return
+				}
+				runtime.EventsEmit(a.ctx, "translate", text)
+			})
+		}
+		if cfg.EnableMiddleMouse {
+			hook.Register(hook.MouseDown, []string{""}, func(e hook.Event) {
+				if e.Button == hook.MouseMap["center"] {
+					log.Println("按下 鼠标中键，还原显示窗口")
+					txt := getSelectedTextViaRobotGo()
+					runtime.EventsEmit(a.ctx, "translate", txt)
+					runtime.Show(a.ctx)
+					runtime.WindowSetAlwaysOnTop(a.ctx, true)
+				}
+			})
+		}
 
 		// ✅ 只启动一次 hook 监听器
 		evChan := hook.Start()
