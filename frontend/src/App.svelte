@@ -6,6 +6,7 @@
   import TodoList from './components/TodoList.svelte'
   import DatabaseAnalyzer from './components/DatabaseAnalyzer.svelte'
   import SQLImporter from './components/SQLImporter.svelte'
+  import GitLabAnalyzer from './components/GitLabAnalyzer.svelte'
   import { EventsOn,WindowSetDarkTheme } from '../wailsjs/runtime/runtime.js'
   import { GetSettings } from '../wailsjs/go/setting/SettingsManager.js'
   import { onMount } from 'svelte'
@@ -16,6 +17,7 @@
     { id: 'sqlviewer', name: 'SQL查看器', icon: '📄', component: SQLViewer },
     { id: 'dbanalyzer', name: '数据库分析', icon: '🛢️', component: DatabaseAnalyzer },
     { id: 'sqlimport', name: 'SQL导入', icon: '📥', component: SQLImporter },
+    { id: 'gitlabanalyzer', name: 'GitLab分析', icon: '🔍', component: GitLabAnalyzer },
     { id: 'todo', name: '待办事项', icon: '📝', component: TodoList },
     { id: 'settings', name: '设置', icon: '⚙️', component: Settings }
   ]

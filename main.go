@@ -5,6 +5,7 @@ import (
 	"embed"
 	"log"
 	"mygui/backend"
+	"mygui/backend/gitlabanalyzer"
 	"mygui/backend/setting"
 	"mygui/backend/sqlviewer"
 	"mygui/backend/translator"
@@ -28,7 +29,8 @@ func main() {
 	app := NewApp(settingManager)
 	translator := translator.NewTranslatorService(settingManager)
 	sqlviewer := sqlviewer.NewSQLViewerService()
-	app.bindContexts = []backend.BindContexts{sqlviewer}
+	gitlabanalyzer := gitlabanalyzer.NewGitLabAnalyzerService()
+	app.bindContexts = []backend.BindContexts{sqlviewer, gitlabanalyzer}
 
 	AppMenu := menu.NewMenu()
 	AppMenu.AddText("退出", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
@@ -54,6 +56,7 @@ func main() {
 			settingManager,
 			translator,
 			sqlviewer,
+			gitlabanalyzer,
 		},
 		// ✅ 添加拦截关闭
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {
