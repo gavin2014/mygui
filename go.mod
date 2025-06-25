@@ -7,9 +7,12 @@ toolchain go1.24.0
 require (
 	github.com/atotto/clipboard v0.1.4
 	github.com/getlantern/systray v1.2.2
+	github.com/go-sql-driver/mysql v1.9.3
 	github.com/go-vgo/robotgo v0.110.8
 	github.com/robotn/gohook v0.42.2
 	github.com/wailsapp/wails/v2 v2.10.1
+	golang.design/x/hotkey v0.4.1
+	golang.org/x/sys v0.33.0
 	google.golang.org/genai v1.12.0
 )
 
@@ -17,6 +20,7 @@ require (
 	cloud.google.com/go v0.116.0 // indirect
 	cloud.google.com/go/auth v0.9.3 // indirect
 	cloud.google.com/go/compute/metadata v0.5.0 // indirect
+	filippo.io/edwards25519 v1.1.0 // indirect
 	github.com/bep/debounce v1.2.1 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20240820181039-f2b84150679e // indirect
 	github.com/ebitengine/purego v0.8.3 // indirect
@@ -73,11 +77,11 @@ require (
 	github.com/wailsapp/mimetype v1.4.1 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opencensus.io v0.24.0 // indirect
+	golang.design/x/mainthread v0.3.0 // indirect
 	golang.org/x/crypto v0.33.0 // indirect
 	golang.org/x/exp v0.0.0-20250506013437-ce4c2cf36ca6 // indirect
 	golang.org/x/image v0.27.0 // indirect
 	golang.org/x/net v0.35.0 // indirect
-	golang.org/x/sys v0.33.0 // indirect
 	golang.org/x/text v0.25.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20240903143218-8af14fe29dc1 // indirect
 	google.golang.org/grpc v1.66.2 // indirect

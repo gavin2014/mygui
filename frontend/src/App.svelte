@@ -4,6 +4,8 @@
   import SQLViewer from './components/SQLViewer.svelte'
   import Settings from './components/Settings.svelte'
   import TodoList from './components/TodoList.svelte'
+  import DatabaseAnalyzer from './components/DatabaseAnalyzer.svelte'
+  import SQLImporter from './components/SQLImporter.svelte'
   import { EventsOn,WindowSetDarkTheme } from '../wailsjs/runtime/runtime.js'
   import { GetSettings } from '../wailsjs/go/setting/SettingsManager.js'
   import { onMount } from 'svelte'
@@ -12,6 +14,8 @@
   const tools = [
     { id: 'translate', name: '翻译工具', icon: '🌐', component: Translator },
     { id: 'sqlviewer', name: 'SQL查看器', icon: '📄', component: SQLViewer },
+    { id: 'dbanalyzer', name: '数据库分析', icon: '🛢️', component: DatabaseAnalyzer },
+    { id: 'sqlimport', name: 'SQL导入', icon: '📥', component: SQLImporter },
     { id: 'todo', name: '待办事项', icon: '📝', component: TodoList },
     { id: 'settings', name: '设置', icon: '⚙️', component: Settings }
   ]
@@ -23,7 +27,9 @@
   }
 
   function applyTheme(theme) {
-    WindowSetDarkTheme(theme)
+    if (theme === 'dark') {
+      WindowSetDarkTheme()
+    }
   }
 
   onMount(async () => {
@@ -68,11 +74,13 @@
     background-color: #f0f2f5;
     color: #2c3e50;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+    height: 100vh;
+    overflow: hidden; /* 防止body滚动 */
   }
 
   .app-container {
     display: flex;
-    min-height: 100vh;
+    height: 100vh; /* 固定整个容器高度 */
   }
 
   .sidebar {
@@ -83,6 +91,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    height: 100vh; /* 固定侧边栏高度 */
+    overflow-y: auto; /* 侧边栏独立滚动 */
+    flex-shrink: 0; /* 防止侧边栏被压缩 */
   }
 
   .nav-btn {
@@ -98,6 +109,7 @@
     transition: all 0.2s ease;
     width: 100%;
     text-align: left;
+    flex-shrink: 0; /* 防止按钮被压缩 */
   }
 
   .nav-btn:hover {
@@ -119,5 +131,8 @@
     flex: 1;
     padding: 24px;
     background-color: #f0f2f5;
+    height: 100vh; /* 固定内容区域高度 */
+    overflow-y: auto; /* 内容区域独立滚动 */
+    box-sizing: border-box; /* 包含padding在高度计算中 */
   }
 </style>

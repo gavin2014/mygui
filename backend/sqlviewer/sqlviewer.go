@@ -3,6 +3,7 @@ package sqlviewer
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"mygui/backend"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -66,6 +68,33 @@ var WhiteTbName = map[string]string{
 	"cashier":                "无关",
 	"album":                  "无关",
 	"album_image":            "无关",
+}
+
+// AnalyzeDatabaseReq 用于接收前端传来的数据库连接信息
+type AnalyzeDatabaseReq struct {
+	Host      string `json:"host"`
+	Port      string `json:"port"`
+	User      string `json:"user"`
+	Password  string `json:"password"`
+	TimeRange string `json:"timeRange"`
+}
+
+type TableField struct {
+	Name    string  `json:"name"`
+	Type    string  `json:"type"`
+	Null    string  `json:"null"`
+	Key     string  `json:"key"`
+	Default *string `json:"default"`
+	Extra   string  `json:"extra"`
+	Comment string  `json:"comment"`
+}
+
+type TableInfoDetail struct {
+	Name        string       `json:"name"`
+	Comment     string       `json:"comment"`
+	CreateTime  string       `json:"create_time"`
+	RecordCount int          `json:"record_count"`
+	Fields      []TableField `json:"fields"`
 }
 
 func NewSQLViewerService() *SQLViewerService {
@@ -226,4 +255,104 @@ func (s *SQLViewerService) SetWhiteTbName(jsonArr string) string {
 		WhiteTbName[k] = "无关"
 	}
 	return "ok"
+}
+
+// AnalyzeDatabase 连接数据库，分析所有表结构和元数据
+func (s *SQLViewerService) AnalyzeDatabase(jsonReq string) string {
+	var req AnalyzeDatabaseReq
+	err := json.Unmarshal([]byte(jsonReq), &req)
+	if err != nil {
+		return `{"error":"参数解析失败"}`
+	}
+
+	// 先连接到 MySQL 服务器（不指定数据库）
+	dsn := req.User + ":" + req.Password + "@tcp(" + req.Host + ":" + req.Port + ")/?charset=utf8mb4&parseTime=True&loc=Local"
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return `{"error":"数据库连接失败，请检查地址、端口"}`
+	}
+	defer db.Close()
+
+	// 构建时间筛选条件
+	var timeCondition string
+	switch req.TimeRange {
+	case "7days":
+		timeCondition = " AND CREATE_TIME >= DATE_SUB(NOW(), INTERVAL 7 DAY)"
+	case "1month":
+		timeCondition = " AND CREATE_TIME >= DATE_SUB(NOW(), INTERVAL 1 MONTH)"
+	case "3months":
+		timeCondition = " AND CREATE_TIME >= DATE_SUB(NOW(), INTERVAL 3 MONTH)"
+	case "all":
+		timeCondition = ""
+	default:
+		timeCondition = " AND CREATE_TIME >= DATE_SUB(NOW(), INTERVAL 1 MONTH)"
+	}
+
+	var tables []TableInfoDetail
+
+	// 如果没有指定数据库，获取所有数据库的表
+	// 获取所有数据库
+	dbRows, err := db.Query(`SHOW DATABASES`)
+	if err != nil {
+		return `{"error":"获取数据库列表失败, 请检查账号密码"}`
+	}
+	defer dbRows.Close()
+
+	var databases []string
+	for dbRows.Next() {
+		var dbName string
+		if err := dbRows.Scan(&dbName); err != nil {
+			continue
+		}
+		// 跳过系统数据库
+		if dbName == "information_schema" || dbName == "mysql" || dbName == "performance_schema" || dbName == "sys" {
+			continue
+		}
+		databases = append(databases, dbName)
+	}
+
+	// 遍历每个数据库获取表信息
+	for _, dbName := range databases {
+		query := `SELECT TABLE_NAME, TABLE_COMMENT, CREATE_TIME FROM information_schema.tables WHERE table_schema = ?` + timeCondition + ` ORDER BY CREATE_TIME DESC`
+		tableRows, err := db.Query(query, dbName)
+		if err != nil {
+			continue
+		}
+
+		for tableRows.Next() {
+			var t TableInfoDetail
+			t.RecordCount = 0
+			t.Fields = []TableField{}
+			err := tableRows.Scan(&t.Name, &t.Comment, &t.CreateTime)
+			if err != nil {
+				continue
+			}
+			// 在表名前加上数据库名
+			originalName := t.Name
+			t.Name = dbName + "." + t.Name
+
+			// 获取表字段结构
+			fieldRows, err := db.Query(fmt.Sprintf("SHOW FULL COLUMNS FROM `%s`.`%s`", dbName, originalName))
+			if err == nil {
+				for fieldRows.Next() {
+					var f TableField
+					var collation, privileges string
+					err := fieldRows.Scan(&f.Name, &f.Type, &collation, &f.Null, &f.Key, &f.Default, &f.Extra, &privileges, &f.Comment)
+					if err == nil {
+						t.Fields = append(t.Fields, f)
+					}
+				}
+				fieldRows.Close()
+			}
+
+			// 获取表记录数
+			row := db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM `%s`.`%s`", dbName, originalName))
+			_ = row.Scan(&t.RecordCount)
+			tables = append(tables, t)
+		}
+		tableRows.Close()
+	}
+
+	jsonBytes, _ := json.Marshal(tables)
+	return string(jsonBytes)
 }
