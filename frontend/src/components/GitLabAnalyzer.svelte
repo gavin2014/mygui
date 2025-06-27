@@ -111,6 +111,13 @@
     }
   }
   
+  function openUserProfile(username) {
+    if (username && config.baseUrl) {
+      const userUrl = `${config.baseUrl.replace(/\/$/, '')}/${username}`
+      window.open(userUrl, '_blank')
+    }
+  }
+  
   function sortSummaries(summaries) {
     return summaries.sort((a, b) => {
       // 有工作的排在前面
@@ -288,7 +295,13 @@
           <div class="summary-card" style="border-left-color: {getWorkloadColor(summary)}">
             <div class="user-header">
               <div class="user-info">
-                <h4>{summary.userName}</h4>
+                <h4 
+                  class="user-name clickable" 
+                  on:click={() => openUserProfile(summary.username)}
+                  title="点击访问GitLab个人页面"
+                >
+                  {summary.userName}
+                </h4>
                 <span class="username">@{summary.username}</span>
                 <span class="user-email">{summary.userEmail}</span>
               </div>
@@ -613,6 +626,19 @@
   .user-info h4 {
     margin: 0 0 4px 0;
     color: #2c3e50;
+    font-size: 16px;
+  }
+
+  .user-name.clickable {
+    cursor: pointer;
+    color: #3b82f6;
+    transition: all 0.2s ease;
+  }
+
+  .user-name.clickable:hover {
+    color: #2563eb;
+    text-decoration: underline;
+    transform: translateY(-1px);
   }
 
   .username {

@@ -42,10 +42,6 @@ func (a *App) startup(ctx context.Context) {
 	for _, b := range a.bindContexts {
 		b.BindContext(ctx)
 	}
-}
-
-func (a *App) domReady(ctx context.Context) {
-	a.ctx = ctx
 
 	cfg := a.settingsManager.GetSettings().Translator
 
@@ -102,6 +98,11 @@ func (a *App) domReady(ctx context.Context) {
 	}()
 }
 
+func (a *App) domReady(ctx context.Context) {
+	a.ctx = ctx
+
+}
+
 func (a *App) monitorMiddleClick() {
 	if a.mouseHookActive {
 		return // 避免重复启动
@@ -132,18 +133,7 @@ func (a *App) monitorMiddleClick() {
 		}()
 
 		evChan := hook.Start()
-
-		for {
-			if a.canQuitFlag {
-				break
-			}
-			select {
-			case <-evChan:
-				// 事件已由回调函数处理
-			case <-time.After(100 * time.Millisecond):
-				// 定期检查退出标志
-			}
-		}
+		<-hook.Process(evChan)
 	}()
 }
 
@@ -237,6 +227,8 @@ func parseShortcutKey(shortcut string) ([]hotkey.Modifier, hotkey.Key) {
 			key = hotkey.KeyF11
 		case "f12":
 			key = hotkey.KeyF12
+		default:
+			// 忽略未知的键
 		}
 	}
 

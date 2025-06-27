@@ -324,39 +324,18 @@ func (g *GitLabAnalyzerService) getUserWorkSummary(config GitLabConfig, user Use
 	return summary, nil
 }
 
-// getUserCommits 获取用户在指定日期的所有提交
+// getUserCommits 获取用户在指定日期的所有提交（通过活动API获取所有项目）
 func (g *GitLabAnalyzerService) getUserCommits(config GitLabConfig, userID int, date string) ([]CommitInfo, error) {
-	// 首先获取用户有权限的所有项目
-	projects, err := g.getUserProjects(config, userID)
+	log.Printf("通过活动API获取用户 %d 在 %s 的所有提交", userID, date)
+
+	// 直接使用用户活动API，它包含用户在所有项目的活动
+	activityCommits, err := g.getUserActivityCommits(config, userID, date)
 	if err != nil {
-		return nil, fmt.Errorf("获取用户项目失败: %v", err)
+		return nil, fmt.Errorf("获取用户活动提交失败: %v", err)
 	}
 
-	log.Printf("用户 %d 参与的项目数量: %d", userID, len(projects))
-
-	var allCommits []CommitInfo
-
-	// 遍历每个项目获取提交记录
-	for _, project := range projects {
-		log.Printf("检查项目: %s (ID: %d)", project.NameWithNamespace, project.ID)
-		commits, err := g.getProjectCommitsForUser(config, project.ID, userID, date)
-		if err != nil {
-			log.Printf("获取项目 %s 的提交记录失败: %v", project.Name, err)
-			continue
-		}
-
-		log.Printf("项目 %s 找到 %d 个提交", project.NameWithNamespace, len(commits))
-
-		// 为每个提交添加项目信息
-		for _, commit := range commits {
-			commit.ProjectName = project.NameWithNamespace
-			commit.ProjectID = project.ID
-			allCommits = append(allCommits, commit)
-		}
-	}
-
-	log.Printf("用户 %d 总共找到 %d 个提交", userID, len(allCommits))
-	return allCommits, nil
+	log.Printf("用户 %d 总共找到 %d 个提交", userID, len(activityCommits))
+	return activityCommits, nil
 }
 
 // getUserProjects 获取用户参与的项目（限制数量避免API限制）
@@ -396,6 +375,120 @@ func (g *GitLabAnalyzerService) getUserProjects(config GitLabConfig, userID int)
 	return projects, nil
 }
 
+// getUserActivityCommits 通过用户活动API获取用户参与的所有项目提交
+func (g *GitLabAnalyzerService) getUserActivityCommits(config GitLabConfig, userID int, date string) ([]CommitInfo, error) {
+	url := fmt.Sprintf("%s/api/v4/users/%d/events",
+		strings.TrimSuffix(config.BaseURL, "/"), userID)
+
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// 使用简单的日期格式，查询目标日期当天
+	// 解析输入日期
+	targetDate, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return nil, fmt.Errorf("日期格式错误: %v", err)
+	}
+
+	// 计算日期范围：after是目标日期，before是后一天
+	afterDate := targetDate                   // 目标日期本身
+	beforeDate := targetDate.AddDate(0, 0, 1) // 后一天
+
+	q := req.URL.Query()
+	q.Add("after", afterDate.Format("2006-01-02"))
+	q.Add("before", beforeDate.Format("2006-01-02"))
+	// 移除action过滤器，获取所有活动类型，在代码中过滤
+	q.Add("per_page", "100") // 获取更多活动记录
+	req.URL.RawQuery = q.Encode()
+
+	log.Printf("请求用户活动API: %s", req.URL.String())
+	log.Printf("查询日期范围: %s ~ %s", afterDate.Format("2006-01-02"), beforeDate.Format("2006-01-02"))
+
+	req.Header.Set("PRIVATE-TOKEN", config.ApiKey)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		// 如果无法获取活动，返回空结果而不是错误
+		if resp.StatusCode == 404 || resp.StatusCode == 403 {
+			return []CommitInfo{}, nil
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("获取用户活动失败: %d, %s", resp.StatusCode, string(body))
+	}
+
+	// 读取响应体
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取响应体失败: %v", err)
+	}
+
+	log.Println("--------------------------------")
+	log.Println("API Key:", config.ApiKey)
+	log.Println("Response Body:", string(body))
+
+	var events []struct {
+		ActionName string `json:"action_name"`
+		ProjectID  int    `json:"project_id"`
+		PushData   struct {
+			CommitCount int    `json:"commit_count"`
+			RefType     string `json:"ref_type"`
+			Ref         string `json:"ref"`
+		} `json:"push_data,omitempty"`
+		Project struct {
+			ID                int    `json:"id"`
+			Name              string `json:"name"`
+			NameWithNamespace string `json:"name_with_namespace"`
+		} `json:"project"`
+	}
+
+	if err := json.Unmarshal(body, &events); err != nil {
+		return nil, fmt.Errorf("解析用户活动失败: %v", err)
+	}
+
+	log.Printf("用户 %d 活动API返回 %d 个事件", userID, len(events))
+
+	var allCommits []CommitInfo
+	processedProjects := make(map[int]bool)
+
+	// 从推送事件中提取项目ID，然后获取这些项目的提交
+	for _, event := range events {
+		log.Printf("处理事件: action_name=%s, project_id=%d, project_name=%s",
+			event.ActionName, event.ProjectID, event.Project.NameWithNamespace)
+
+		// 修改匹配条件：GitLab API返回的是 "pushed to" 而不是 "pushed"
+		if strings.Contains(event.ActionName, "pushed") && !processedProjects[event.ProjectID] {
+			processedProjects[event.ProjectID] = true
+
+			log.Printf("从活动中发现项目: %s (ID: %d)", event.Project.NameWithNamespace, event.ProjectID)
+
+			commits, err := g.getProjectCommitsForUser(config, event.ProjectID, userID, date)
+			if err != nil {
+				log.Printf("获取活动项目 %s 的提交失败: %v", event.Project.NameWithNamespace, err)
+				continue
+			}
+
+			log.Printf("活动项目 %s 找到 %d 个提交", event.Project.NameWithNamespace, len(commits))
+
+			// 为每个提交添加项目信息
+			for _, commit := range commits {
+				commit.ProjectName = event.Project.NameWithNamespace
+				commit.ProjectID = event.ProjectID
+				allCommits = append(allCommits, commit)
+			}
+		}
+	}
+
+	return allCommits, nil
+}
+
 // getProjectCommitsForUser 获取项目中特定用户的提交记录（所有分支）
 func (g *GitLabAnalyzerService) getProjectCommitsForUser(config GitLabConfig, projectID, userID int, date string) ([]CommitInfo, error) {
 	url := fmt.Sprintf("%s/api/v4/projects/%d/repository/commits",
@@ -406,9 +499,20 @@ func (g *GitLabAnalyzerService) getProjectCommitsForUser(config GitLabConfig, pr
 		return nil, err
 	}
 
+	// 使用简单的日期格式，查询目标日期当天
+	// 解析输入日期
+	targetDate, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return nil, fmt.Errorf("日期格式错误: %v", err)
+	}
+
+	// 计算日期范围：since是目标日期，until是后一天
+	sinceDate := targetDate                  // 目标日期本身
+	untilDate := targetDate.AddDate(0, 0, 1) // 后一天
+
 	q := req.URL.Query()
-	q.Add("since", date+"T00:00:00Z")
-	q.Add("until", date+"T23:59:59Z")
+	q.Add("since", sinceDate.Format("2006-01-02"))
+	q.Add("until", untilDate.Format("2006-01-02"))
 	q.Add("author_id", fmt.Sprintf("%d", userID))
 	q.Add("all", "true")    // 关键修改：检查所有分支，不只是默认分支
 	q.Add("per_page", "50") // 增加每页数量，因为可能有更多提交
@@ -416,7 +520,7 @@ func (g *GitLabAnalyzerService) getProjectCommitsForUser(config GitLabConfig, pr
 
 	req.Header.Set("PRIVATE-TOKEN", config.ApiKey)
 
-	client := &http.Client{Timeout: 30 * time.Second} // 增加超时时间
+	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
