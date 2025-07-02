@@ -9,6 +9,7 @@ require (
 	github.com/getlantern/systray v1.2.2
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/go-vgo/robotgo v0.110.8
+	github.com/lib/pq v1.10.9
 	github.com/robotn/gohook v0.42.2
 	github.com/wailsapp/wails/v2 v2.10.1
 	golang.design/x/hotkey v0.4.1

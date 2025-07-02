@@ -1,3 +1,181 @@
+export namespace dataintegrator {
+	
+	export class DatabaseConfig {
+	    host: string;
+	    port: string;
+	    database: string;
+	    user: string;
+	    password?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DatabaseConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.database = source["database"];
+	        this.user = source["user"];
+	        this.password = source["password"];
+	    }
+	}
+	export class ProcessConfig {
+	    maxMemoryMB: number;
+	    batchSize: number;
+	    bufferSizeKB: number;
+	    enableLargeFile: boolean;
+	    maxFileSizeMB: number;
+	    skipLargeFiles: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.maxMemoryMB = source["maxMemoryMB"];
+	        this.batchSize = source["batchSize"];
+	        this.bufferSizeKB = source["bufferSizeKB"];
+	        this.enableLargeFile = source["enableLargeFile"];
+	        this.maxFileSizeMB = source["maxFileSizeMB"];
+	        this.skipLargeFiles = source["skipLargeFiles"];
+	    }
+	}
+	export class ProcessLog {
+	    // Go type: time
+	    timestamp: any;
+	    message: string;
+	    type: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessLog(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = this.convertValues(source["timestamp"], null);
+	        this.message = source["message"];
+	        this.type = source["type"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ProcessProgress {
+	    stage: string;
+	    progress: number;
+	    currentFile: string;
+	    message: string;
+	    totalFiles: number;
+	    processedFiles: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.stage = source["stage"];
+	        this.progress = source["progress"];
+	        this.currentFile = source["currentFile"];
+	        this.message = source["message"];
+	        this.totalFiles = source["totalFiles"];
+	        this.processedFiles = source["processedFiles"];
+	    }
+	}
+	export class ProcessStats {
+	    totalRecords: number;
+	    typeStats: Record<string, number>;
+	    processTime: number;
+	    filesCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalRecords = source["totalRecords"];
+	        this.typeStats = source["typeStats"];
+	        this.processTime = source["processTime"];
+	        this.filesCount = source["filesCount"];
+	    }
+	}
+	export class ProcessTask {
+	    id: string;
+	    // Go type: time
+	    startTime: any;
+	    // Go type: time
+	    endTime?: any;
+	    status: string;
+	    progress: ProcessProgress;
+	    logs: ProcessLog[];
+	    stats?: ProcessStats;
+	    folderPath: string;
+	    dbConfig: DatabaseConfig;
+	    processedFiles: string[];
+	    allFiles: string[];
+	    currentFileIndex: number;
+	    canResume: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessTask(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.startTime = this.convertValues(source["startTime"], null);
+	        this.endTime = this.convertValues(source["endTime"], null);
+	        this.status = source["status"];
+	        this.progress = this.convertValues(source["progress"], ProcessProgress);
+	        this.logs = this.convertValues(source["logs"], ProcessLog);
+	        this.stats = this.convertValues(source["stats"], ProcessStats);
+	        this.folderPath = source["folderPath"];
+	        this.dbConfig = this.convertValues(source["dbConfig"], DatabaseConfig);
+	        this.processedFiles = source["processedFiles"];
+	        this.allFiles = source["allFiles"];
+	        this.currentFileIndex = source["currentFileIndex"];
+	        this.canResume = source["canResume"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace gitlabanalyzer {
 	
 	export class GitLabConfig {

@@ -393,7 +393,7 @@ func (g *GitLabAnalyzerService) getUserActivityCommits(config GitLabConfig, user
 	}
 
 	// 计算日期范围：after是目标日期，before是后一天
-	afterDate := targetDate                   // 目标日期本身
+	afterDate := targetDate.AddDate(0, 0, -1) // 前一天
 	beforeDate := targetDate.AddDate(0, 0, 1) // 后一天
 
 	q := req.URL.Query()
