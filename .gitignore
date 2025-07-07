@@ -4,3 +4,10 @@ frontend/dist
 /.processed_files.cache
 /sqls
 /*.exe
+/cmd/sqls
+/cmd/sqls_classified
+/cmd/sqls_only
+/cmd/sqls_only_keys
+/cmd/*.log
+/cmd/*.dedup_cache
+/cmd/*.cache
