@@ -20,6 +20,74 @@ export namespace dataintegrator {
 	        this.password = source["password"];
 	    }
 	}
+	export class DatabaseInfo {
+	    name: string;
+	    owner: string;
+	    size: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DatabaseInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.owner = source["owner"];
+	        this.size = source["size"];
+	    }
+	}
+	export class TableMapping {
+	    sourceTable: string;
+	    targetTable: string;
+	    sourceFile: string;
+	    selected: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TableMapping(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourceTable = source["sourceTable"];
+	        this.targetTable = source["targetTable"];
+	        this.sourceFile = source["sourceFile"];
+	        this.selected = source["selected"];
+	    }
+	}
+	export class ImportConfig {
+	    targetDatabase: string;
+	    tableMappings: TableMapping[];
+	    overwriteMode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targetDatabase = source["targetDatabase"];
+	        this.tableMappings = this.convertValues(source["tableMappings"], TableMapping);
+	        this.overwriteMode = source["overwriteMode"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ProcessConfig {
 	    maxMemoryMB: number;
 	    batchSize: number;
@@ -172,6 +240,26 @@ export namespace dataintegrator {
 		    }
 		    return a;
 		}
+	}
+	export class TableInfo {
+	    name: string;
+	    fileName: string;
+	    filePath: string;
+	    hasData: boolean;
+	    dataCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TableInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.fileName = source["fileName"];
+	        this.filePath = source["filePath"];
+	        this.hasData = source["hasData"];
+	        this.dataCount = source["dataCount"];
+	    }
 	}
 
 }

@@ -2,43 +2,161 @@
   import { onMount, onDestroy } from 'svelte';
   import { EventsOn } from '../../wailsjs/runtime/runtime.js';
   import { 
-    ConnectDatabase, 
-    TestConnection, 
-    ProcessSQLFiles, 
-    GetProcessedDataStats,
+    TestConnection,
+    AnalyzeSQLFiles,
+    GetDatabaseList,
+    ImportTablesToDatabase,
     GetCurrentTask,
     IsProcessing,
     CancelCurrentTask,
-    PauseCurrentTask,
-    GetPendingTasks,
-    ResumeTask,
-    GetProcessConfig,
-    SetProcessConfig,
-    GetRecommendedConfig
+    SelectDirectory
   } from '../../wailsjs/go/dataintegrator/DataIntegratorService.js';
 
-  // 数据库配置
+  // 工作流程步骤
+  let currentStep = 1; // 1: 选择文件, 2: 分析表结构, 3: 选择数据库, 4: 配置导入, 5: 执行导入
+
+  // 数据库连接配置
   let dbConfig = {
     host: 'localhost',
     port: '5432',
-    dbname: 'dataintegration',
     user: 'postgres',
     password: ''
   };
 
   // 状态变量
-  let isConnected = false;
-  let isProcessing = false;
   let folderPath = '';
+  let tables = [];
+  let databases = [];
+  let selectedDatabase = '';
+  let tableMappings = [];
+  let overwriteMode = 'skip'; // skip, replace, append
+  let isAnalyzing = false;
+  let isLoadingDatabases = false;
+  let isImporting = false;
   let currentTask = null;
-  let stats = null;
-  let showTaskHistory = false;
-  let pendingTasks = [];
-  let showPendingTasks = false;
 
-  // 任务状态监听
+  // 任务监听
   let taskUpdateListener = null;
-  let progressListener = null;
+
+  // 步骤1: 选择文件夹
+  async function selectFolder() {
+    try {
+      const selectedPath = await SelectDirectory();
+      if (selectedPath) {
+        folderPath = selectedPath;
+      }
+    } catch (error) {
+      console.error('选择目录失败:', error);
+      alert(`选择目录失败: ${error}`);
+    }
+  }
+
+  // 步骤2: 分析SQL文件
+  async function analyzeFiles() {
+    if (!folderPath) {
+      alert('请先选择包含SQL文件的文件夹');
+      return;
+    }
+
+    isAnalyzing = true;
+    try {
+      tables = await AnalyzeSQLFiles(folderPath);
+      if (tables == null) {
+        alert('分析失败，请检查文件夹中是否存在有效的SQL文件');
+        return;
+      }
+      if (tables.length === 0) {
+        alert('未在文件夹中找到有效的SQL表结构');
+        return;
+      }
+      currentStep = 3; // 进入选择数据库步骤
+    } catch (error) {
+      alert(`分析SQL文件失败: ${error}`);
+    } finally {
+      isAnalyzing = false;
+    }
+  }
+
+  // 步骤3: 测试连接并获取数据库列表
+  async function loadDatabases() {
+    if (!dbConfig.host || !dbConfig.port || !dbConfig.user || !dbConfig.password) {
+      alert('请填写完整的数据库连接信息');
+      return;
+    }
+
+    isLoadingDatabases = true;
+    try {
+      // 先测试连接
+      await TestConnection(dbConfig.host, dbConfig.port, 'postgres', dbConfig.user, dbConfig.password);
+      
+      // 获取数据库列表
+      databases = await GetDatabaseList(dbConfig.host, dbConfig.port, dbConfig.user, dbConfig.password);
+      
+      if (databases.length === 0) {
+        alert('未找到可用的数据库');
+        return;
+      }
+    } catch (error) {
+      alert(`连接数据库失败: ${error}`);
+    } finally {
+      isLoadingDatabases = false;
+    }
+  }
+
+  // 步骤4: 配置表映射
+  function configureMapping() {
+    if (!selectedDatabase) {
+      alert('请选择目标数据库');
+      return;
+    }
+
+    // 初始化表映射配置
+    tableMappings = tables.map(table => ({
+      sourceTable: table.name,
+      targetTable: table.name, // 默认使用相同名称
+      selected: true, // 默认全选
+      sourceFile: table.fileName
+    }));
+
+    currentStep = 4;
+  }
+
+  // 更新表映射
+  function updateTableMapping(index, field, value) {
+    tableMappings[index][field] = value;
+    tableMappings = [...tableMappings]; // 触发响应式更新
+  }
+
+  // 全选/取消全选
+  function toggleAllTables(selected) {
+    tableMappings = tableMappings.map(mapping => ({
+      ...mapping,
+      selected: selected
+    }));
+  }
+
+  // 步骤5: 执行导入
+  async function startImport() {
+    const selectedMappings = tableMappings.filter(mapping => mapping.selected);
+    if (selectedMappings.length === 0) {
+      alert('请至少选择一个表进行导入');
+      return;
+    }
+
+    const importConfig = {
+      targetDatabase: selectedDatabase,
+      tableMappings: tableMappings,
+      overwriteMode: overwriteMode
+    };
+
+    try {
+      await ImportTablesToDatabase(folderPath, importConfig, dbConfig);
+      currentStep = 5; // 进入导入监控步骤
+      await loadCurrentTask();
+    } catch (error) {
+      alert(`启动导入失败: ${error}`);
+    }
+  }
 
   // 获取当前任务状态
   async function loadCurrentTask() {
@@ -46,146 +164,35 @@
       const task = await GetCurrentTask();
       if (task) {
         currentTask = task;
-        isProcessing = await IsProcessing();
-        
-        // 如果有正在运行的任务，显示任务详情
-        if (isProcessing) {
-          showTaskHistory = true;
-        }
+        isImporting = await IsProcessing();
       }
     } catch (error) {
       console.log('获取当前任务失败:', error);
     }
   }
 
-  // 获取待恢复任务列表
-  async function loadPendingTasks() {
-    try {
-      pendingTasks = await GetPendingTasks();
-    } catch (error) {
-      console.log('获取待恢复任务失败:', error);
-      pendingTasks = [];
-    }
-  }
-
-  // 测试数据库连接
-  async function testConnection() {
-    try {
-      await TestConnection(dbConfig.host, dbConfig.port, dbConfig.dbname, dbConfig.user, dbConfig.password);
-      alert('数据库连接测试成功！');
-    } catch (error) {
-      alert(`数据库连接测试失败: ${error}`);
-    }
-  }
-
-  // 连接数据库
-  async function connectDatabase() {
-    try {
-      await ConnectDatabase(dbConfig.host, dbConfig.port, dbConfig.dbname, dbConfig.user, dbConfig.password);
-      isConnected = true;
-      await loadStats();
-      await loadPendingTasks();
-    } catch (error) {
-      alert(`数据库连接失败: ${error}`);
-    }
-  }
-
-  // 选择文件夹
-  function selectFolder() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.webkitdirectory = true;
-    input.onchange = (e) => {
-      const target = e.target;
-      if (target && target.files && target.files.length > 0) {
-        folderPath = target.files[0].webkitRelativePath.split('/')[0];
-      }
-    };
-    input.click();
-  }
-
-  // 开始处理数据
-  async function startProcessing() {
-    if (!isConnected) {
-      alert('请先连接数据库');
-      return;
-    }
-    
-    if (!folderPath) {
-      alert('请选择包含压缩文件的文件夹');
-      return;
-    }
-
-    try {
-      const dbConfigForTask = {
-        host: dbConfig.host,
-        port: dbConfig.port,
-        database: dbConfig.dbname,
-        user: dbConfig.user,
-        password: dbConfig.password
-      };
-      
-      await ProcessSQLFiles(folderPath, dbConfigForTask);
-      
-      // 开始处理后，显示任务详情
-      showTaskHistory = true;
-      await loadCurrentTask();
-      await loadPendingTasks();
-      
-    } catch (error) {
-      alert(`启动处理失败: ${error}`);
-    }
-  }
-
-  // 暂停当前任务
-  async function pauseTask() {
-    if (confirm('确定要暂停当前任务吗？可以稍后恢复继续处理。')) {
-      try {
-        await PauseCurrentTask();
-        await loadCurrentTask();
-        await loadPendingTasks();
-      } catch (error) {
-        alert(`暂停任务失败: ${error}`);
-      }
-    }
-  }
-
-  // 取消当前任务
-  async function cancelTask() {
-    if (confirm('确定要取消当前任务吗？已处理的数据将保留。')) {
+  // 取消导入任务
+  async function cancelImport() {
+    if (confirm('确定要取消导入任务吗？')) {
       try {
         await CancelCurrentTask();
         await loadCurrentTask();
-        await loadPendingTasks();
       } catch (error) {
         alert(`取消任务失败: ${error}`);
       }
     }
   }
 
-  // 恢复任务
-  async function resumeTask(taskId) {
-    if (confirm('确定要恢复这个任务吗？')) {
-      try {
-        await ResumeTask(taskId);
-        showTaskHistory = true;
-        await loadCurrentTask();
-        await loadPendingTasks();
-      } catch (error) {
-        alert(`恢复任务失败: ${error}`);
-      }
-    }
-  }
-
-  // 加载统计信息
-  async function loadStats() {
-    if (!isConnected) return;
-    
-    try {
-      stats = await GetProcessedDataStats();
-    } catch (error) {
-      console.log('获取统计信息失败:', error);
-    }
+  // 重新开始
+  function restart() {
+    currentStep = 1;
+    folderPath = '';
+    tables = [];
+    databases = [];
+    selectedDatabase = '';
+    tableMappings = [];
+    currentTask = null;
+    isImporting = false;
   }
 
   // 格式化时间
@@ -214,7 +221,6 @@
       case 'completed': return '已完成';
       case 'failed': return '失败';
       case 'cancelled': return '已取消';
-      case 'paused': return '已暂停';
       default: return status;
     }
   }
@@ -226,7 +232,6 @@
       case 'completed': return '#28a745';
       case 'failed': return '#dc3545';
       case 'cancelled': return '#6c757d';
-      case 'paused': return '#ffc107';
       default: return '#6c757d';
     }
   }
@@ -236,25 +241,14 @@
     // 监听任务更新事件
     taskUpdateListener = EventsOn('data-integration-task-update', (task) => {
       currentTask = task;
-      isProcessing = task.status === 'running';
-      
-      // 任务完成后刷新统计信息
-      if (task.status === 'completed') {
-        loadStats();
-      }
-    });
-
-    // 监听旧的进度事件（兼容性）
-    progressListener = EventsOn('data-integration-progress', (progressData) => {
-      if (currentTask) {
-        currentTask.progress = progressData;
-        currentTask = { ...currentTask }; // 触发响应式更新
-      }
+      isImporting = task.status === 'running';
     });
 
     // 初始加载
     await loadCurrentTask();
-    await loadStats();
+    if (isImporting) {
+      currentStep = 5; // 如果有正在运行的导入任务，直接跳转到监控页面
+    }
   });
 
   onDestroy(() => {
@@ -262,284 +256,330 @@
     if (taskUpdateListener) {
       taskUpdateListener();
     }
-    if (progressListener) {
-      progressListener();
-    }
   });
 </script>
 
 <div class="data-integrator">
-  <h2>数据汇聚工具</h2>
+  <h2>SQL表导入工具</h2>
   
-  <!-- 数据库配置区域 -->
-  <div class="config-section">
-    <h3>数据库配置</h3>
-    <div class="config-grid">
-      <div class="config-item">
-        <input 
-          type="text" 
-          bind:value={dbConfig.host} 
-          placeholder="数据库主机 (localhost)"
-          disabled={isConnected}
-        />
-      </div>
-      <div class="config-item">
-        <input 
-          type="text" 
-          bind:value={dbConfig.port} 
-          placeholder="端口 (5432)"
-          disabled={isConnected}
-        />
-      </div>
-      <div class="config-item">
-        <input 
-          type="text" 
-          bind:value={dbConfig.dbname} 
-          placeholder="数据库名称"
-          disabled={isConnected}
-        />
-      </div>
-      <div class="config-item">
-        <input 
-          type="text" 
-          bind:value={dbConfig.user} 
-          placeholder="用户名"
-          disabled={isConnected}
-        />
-      </div>
-      <div class="config-item">
-        <input 
-          type="password" 
-          bind:value={dbConfig.password} 
-          placeholder="密码"
-          disabled={isConnected}
-        />
-      </div>
+  <!-- 进度条 -->
+  <div class="progress-steps">
+    <div class="step" class:active={currentStep >= 1} class:completed={currentStep > 1}>
+      <div class="step-number">1</div>
+      <div class="step-title">选择SQL文件</div>
     </div>
-    
-    <div class="config-buttons">
-      <button on:click={testConnection} disabled={isConnected}>测试连接</button>
-      <button on:click={connectDatabase} disabled={isConnected}>连接数据库</button>
-      {#if isConnected}
-        <span class="status-connected">✅ 已连接</span>
-      {/if}
+    <div class="step" class:active={currentStep >= 2} class:completed={currentStep > 2}>
+      <div class="step-number">2</div>
+      <div class="step-title">分析表结构</div>
+    </div>
+    <div class="step" class:active={currentStep >= 3} class:completed={currentStep > 3}>
+      <div class="step-number">3</div>
+      <div class="step-title">选择数据库</div>
+    </div>
+    <div class="step" class:active={currentStep >= 4} class:completed={currentStep > 4}>
+      <div class="step-number">4</div>
+      <div class="step-title">配置导入</div>
+    </div>
+    <div class="step" class:active={currentStep >= 5}>
+      <div class="step-number">5</div>
+      <div class="step-title">执行导入</div>
     </div>
   </div>
 
-  <!-- 文件处理区域 -->
-  <div class="process-section">
-    <h3>SQL文件数据处理</h3>
-    <div class="process-description">
-      <p>递归扫描目录中的所有SQL文件，通过表名特征自动识别项目类型：</p>
-      <ul>
-        <li><strong>销售类型：</strong> sales、orders、payment、transaction等表</li>
-        <li><strong>用户类型：</strong> users、customers、accounts、profiles等表</li>
-        <li><strong>产品类型：</strong> products、inventory、catalog、goods等表</li>
-        <li><strong>日志类型：</strong> logs、events、audit、history等表</li>
-        <li><strong>其他类型：</strong> 不匹配上述特征的表</li>
-      </ul>
-      <p><strong>注意：</strong>请确保SQL文件已经解压并放在文件夹中，系统会自动递归扫描所有子目录。</p>
-    </div>
-    
-    <div class="file-selection">
-      <button on:click={selectFolder} disabled={isProcessing}>选择包含SQL文件的文件夹</button>
-      {#if folderPath}
-        <span class="selected-path">已选择: {folderPath}</span>
-      {/if}
-    </div>
-    
-    <div class="process-controls">
-      <button 
-        class="process-button" 
-        on:click={startProcessing} 
-        disabled={!isConnected || isProcessing || !folderPath}
-      >
-        {isProcessing ? 'SQL解析处理中...' : '开始SQL数据汇聚'}
-      </button>
+  <!-- 步骤1: 选择SQL文件 -->
+  {#if currentStep === 1}
+    <div class="step-content">
+      <h3>选择包含SQL文件的文件夹</h3>
+      <p>请选择包含CREATE TABLE和INSERT语句的SQL文件所在的文件夹。系统会递归扫描所有子目录中的.sql文件。</p>
       
-      {#if isProcessing}
-        <button class="pause-button" on:click={pauseTask}>
-          暂停任务
-        </button>
-        <button class="cancel-button" on:click={cancelTask}>
-          取消任务
-        </button>
-      {/if}
-      
-      {#if currentTask && !isProcessing}
-        <button class="toggle-history" on:click={() => showTaskHistory = !showTaskHistory}>
-          {showTaskHistory ? '隐藏' : '显示'}任务详情
-        </button>
-      {/if}
-      
-      {#if pendingTasks.length > 0}
-        <button class="toggle-pending" on:click={() => showPendingTasks = !showPendingTasks}>
-          {showPendingTasks ? '隐藏' : '显示'}待恢复任务 ({pendingTasks.length})
-        </button>
-      {/if}
-    </div>
-  </div>
-
-  <!-- 当前任务状态 -->
-  {#if currentTask}
-    <div class="task-status-section">
-      <h3>
-        任务状态 
-        <span class="task-status" style="color: {getStatusColor(currentTask.status)}">
-          {getStatusText(currentTask.status)}
-        </span>
-      </h3>
-      
-      <div class="task-info">
-        <div class="task-meta">
-          <div class="meta-item">
-            <span class="meta-label">任务ID:</span>
-            <span class="meta-value">{currentTask.id}</span>
+      <div class="file-selection">
+        <div class="selection-options">
+          <button on:click={selectFolder} class="primary-button">选择文件夹</button>
+          <span class="option-divider">或</span>
+          <div class="manual-input">
+            <label>手动输入路径:</label>
+            <input 
+              type="text" 
+              bind:value={folderPath} 
+              placeholder="例如: ./example.sql"
+              class="path-input"
+            />
           </div>
-          <div class="meta-item">
-            <span class="meta-label">开始时间:</span>
-            <span class="meta-value">{new Date(currentTask.startTime).toLocaleString()}</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">运行时长:</span>
-            <span class="meta-value">{formatDuration(currentTask.startTime, currentTask.endTime)}</span>
-          </div>
-          {#if currentTask.endTime}
-            <div class="meta-item">
-              <span class="meta-label">结束时间:</span>
-              <span class="meta-value">{new Date(currentTask.endTime).toLocaleString()}</span>
-            </div>
-          {/if}
         </div>
+        {#if folderPath}
+          <div class="selected-path">当前路径: {folderPath}</div>
+        {/if}
+      </div>
 
-        <!-- 进度显示 -->
-        {#if currentTask.status === 'running' || currentTask.progress.progress > 0}
-          <div class="progress-info">
-            <div class="progress-stage">当前阶段: {currentTask.progress.stage}</div>
-            <div class="progress-message">{currentTask.progress.message}</div>
-            {#if currentTask.progress.currentFile}
-              <div class="current-file">当前文件: {currentTask.progress.currentFile}</div>
-            {/if}
-            {#if currentTask.progress.totalFiles > 0}
-              <div class="file-count">
-                文件进度: {currentTask.progress.processedFiles} / {currentTask.progress.totalFiles}
-              </div>
-            {/if}
+      <div class="step-actions">
+        <button 
+          on:click={analyzeFiles} 
+          disabled={!folderPath || isAnalyzing}
+          class="primary-button"
+        >
+          {isAnalyzing ? '分析中...' : '分析SQL文件'}
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  <!-- 步骤2: 分析结果展示 -->
+  {#if currentStep === 2}
+    <div class="step-content">
+      <h3>SQL文件分析中...</h3>
+      <div class="loading">
+        <div class="spinner"></div>
+        <p>正在分析SQL文件中的表结构，请稍候...</p>
+      </div>
+    </div>
+  {/if}
+
+  <!-- 步骤3: 选择数据库 -->
+  {#if currentStep === 3}
+    <div class="step-content">
+      <h3>数据库连接配置</h3>
+      
+      <!-- 分析结果摘要 -->
+      <div class="analysis-summary">
+        <h4>分析结果</h4>
+        <p>在文件夹 <code>{folderPath}</code> 中找到 <strong>{tables.length}</strong> 个表：</p>
+        <div class="table-list">
+                     {#each tables as table}
+             <div class="table-item">
+               <div class="table-item-main">
+                 <span class="table-name">{table.name}</span>
+                 <span class="table-info">
+                   {#if table.hasData}
+                     约 {table.dataCount} 行数据
+                   {/if}
+                 </span>
+               </div>
+               <div class="table-source-file">📁 {table.fileName}</div>
+             </div>
+           {/each}
+        </div>
+      </div>
+
+      <!-- 数据库配置 -->
+      <div class="database-config">
+        <h4>数据库连接信息</h4>
+        <div class="config-grid">
+          <div class="config-item">
+            <label>主机地址:</label>
+            <input type="text" bind:value={dbConfig.host} placeholder="localhost" />
+          </div>
+          <div class="config-item">
+            <label>端口:</label>
+            <input type="text" bind:value={dbConfig.port} placeholder="5432" />
+          </div>
+          <div class="config-item">
+            <label>用户名:</label>
+            <input type="text" bind:value={dbConfig.user} placeholder="postgres" />
+          </div>
+          <div class="config-item">
+            <label>密码:</label>
+            <input type="password" bind:value={dbConfig.password} placeholder="数据库密码" />
+          </div>
+        </div>
+      </div>
+
+      <div class="step-actions">
+        <button on:click={() => currentStep = 1} class="secondary-button">上一步</button>
+        <button 
+          on:click={loadDatabases} 
+          disabled={isLoadingDatabases}
+          class="primary-button"
+        >
+          {isLoadingDatabases ? '连接中...' : '连接并获取数据库列表'}
+        </button>
+      </div>
+
+      <!-- 数据库列表 -->
+      {#if databases.length > 0}
+        <div class="database-list">
+          <h4>选择目标数据库</h4>
+          <div class="database-options">
+            {#each databases as database}
+              <label class="database-option">
+                <input 
+                  type="radio" 
+                  bind:group={selectedDatabase} 
+                  value={database.name}
+                />
+                <div class="database-info">
+                  <div class="database-name">{database.name}</div>
+                  <div class="database-details">所有者: {database.owner} · 大小: {database.size}</div>
+                </div>
+              </label>
+            {/each}
           </div>
           
-          <div class="progress-bar-container">
-            <div class="progress-bar" style="width: {currentTask.progress.progress}%"></div>
-            <span class="progress-text">{Math.round(currentTask.progress.progress)}%</span>
+          <div class="step-actions">
+            <button 
+              on:click={configureMapping} 
+              disabled={!selectedDatabase}
+              class="primary-button"
+            >
+              下一步：配置表映射
+            </button>
           </div>
-        {/if}
-
-        <!-- 任务统计 -->
-        {#if currentTask.stats}
-          <div class="task-stats">
-            <h4>任务统计</h4>
-            <div class="stats-grid">
-              <div class="stat-item">
-                <div class="stat-label">处理文件</div>
-                <div class="stat-value">{currentTask.stats.filesCount}</div>
-              </div>
-              <div class="stat-item">
-                <div class="stat-label">总记录数</div>
-                <div class="stat-value">{currentTask.stats.totalRecords.toLocaleString()}</div>
-              </div>
-              <div class="stat-item">
-                <div class="stat-label">处理时长</div>
-                <div class="stat-value">{Math.round(currentTask.stats.processTime / 1000000000)}秒</div>
-              </div>
-            </div>
-          </div>
-        {/if}
-      </div>
-    </div>
-  {/if}
-
-  <!-- 待恢复任务列表 -->
-  {#if showPendingTasks && pendingTasks.length > 0}
-    <div class="pending-tasks-section">
-      <h3>待恢复任务</h3>
-      <div class="pending-tasks-list">
-        {#each pendingTasks as task}
-          <div class="pending-task-item">
-            <div class="pending-task-info">
-              <div class="pending-task-meta">
-                <div class="meta-item">
-                  <span class="meta-label">任务ID:</span>
-                  <span class="meta-value">{task.id}</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">文件夹:</span>
-                  <span class="meta-value">{task.folderPath}</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">状态:</span>
-                  <span class="meta-value task-status" style="color: {getStatusColor(task.status)}">
-                    {getStatusText(task.status)}
-                  </span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">进度:</span>
-                  <span class="meta-value">
-                    {task.currentFileIndex} / {task.allFiles.length} 文件
-                    ({Math.round((task.currentFileIndex / task.allFiles.length) * 100)}%)
-                  </span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">暂停时间:</span>
-                  <span class="meta-value">{new Date(task.startTime).toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-            <div class="pending-task-actions">
-              <button class="resume-button" on:click={() => resumeTask(task.id)}>
-                恢复任务
-              </button>
-            </div>
-          </div>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  <!-- 任务日志 -->
-  {#if currentTask && showTaskHistory && currentTask.logs && currentTask.logs.length > 0}
-    <div class="logs-section">
-      <h3>任务日志</h3>
-      <div class="logs-container">
-        {#each currentTask.logs.slice(-100) as log}
-          <div class="log-item log-{log.type}">
-            <span class="log-time">{new Date(log.timestamp).toLocaleTimeString()}</span>
-            <span class="log-message">{log.message}</span>
-          </div>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  <!-- 数据库统计信息 -->
-  {#if stats}
-    <div class="stats-section">
-      <h3>数据库统计</h3>
-      <div class="stats-grid">
-        <div class="stat-item">
-          <div class="stat-label">总记录数</div>
-          <div class="stat-value">{stats.total_records.toLocaleString()}</div>
         </div>
+      {/if}
+    </div>
+  {/if}
+
+  <!-- 步骤4: 配置表映射 -->
+  {#if currentStep === 4}
+    <div class="step-content">
+      <h3>配置表映射</h3>
+      <p>目标数据库: <strong>{selectedDatabase}</strong></p>
+
+      <!-- 导入选项 -->
+      <div class="import-options">
+        <h4>导入选项</h4>
+        <div class="option-group">
+          <label>表已存在时的处理方式:</label>
+          <div class="radio-group">
+            <label>
+              <input type="radio" bind:group={overwriteMode} value="skip" />
+              跳过 (保留已存在的表)
+            </label>
+            <label>
+              <input type="radio" bind:group={overwriteMode} value="replace" />
+              替换 (删除并重新创建)
+            </label>
+            <label>
+              <input type="radio" bind:group={overwriteMode} value="append" />
+              追加 (仅追加数据，需表结构兼容)
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 表映射配置 -->
+      <div class="table-mapping">
+        <h4>表映射配置</h4>
         
-        {#if stats.type_stats}
-          {#each Object.entries(stats.type_stats) as [type, count]}
-            <div class="stat-item">
-              <div class="stat-label">{type}</div>
-              <div class="stat-value">{count.toLocaleString()}</div>
+        <div class="table-actions">
+          <button on:click={() => toggleAllTables(true)} class="secondary-button">全选</button>
+          <button on:click={() => toggleAllTables(false)} class="secondary-button">取消全选</button>
+        </div>
+
+        <div class="mapping-list">
+          {#each tableMappings as mapping, index}
+            <div class="mapping-item" class:selected={mapping.selected}>
+              <div class="mapping-checkbox">
+                <input 
+                  type="checkbox" 
+                  checked={mapping.selected}
+                  on:change={(e) => updateTableMapping(index, 'selected', e.target.checked)}
+                />
+              </div>
+                             <div class="mapping-source">
+                 <div class="table-name">{mapping.sourceTable}</div>
+                 <div class="table-details">
+                   {#if tables[index].hasData}
+                     {tables[index].dataCount} 行数据
+                   {/if}
+                 </div>
+                 <div class="table-file">来源文件: {tables[index].fileName}</div>
+               </div>
+              <div class="mapping-arrow">→</div>
+              <div class="mapping-target">
+                <input 
+                  type="text" 
+                  value={mapping.targetTable}
+                  on:input={(e) => updateTableMapping(index, 'targetTable', e.target.value)}
+                  placeholder="目标表名"
+                  disabled={!mapping.selected}
+                />
+              </div>
             </div>
           {/each}
-        {/if}
+        </div>
       </div>
+
+      <div class="step-actions">
+        <button on:click={() => currentStep = 3} class="secondary-button">上一步</button>
+        <button 
+          on:click={startImport} 
+          disabled={tableMappings.filter(m => m.selected).length === 0}
+          class="primary-button"
+        >
+          开始导入 ({tableMappings.filter(m => m.selected).length} 个表)
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  <!-- 步骤5: 执行导入 -->
+  {#if currentStep === 5}
+    <div class="step-content">
+      <h3>导入进度</h3>
       
-      <button on:click={loadStats} class="refresh-stats">刷新统计</button>
+      {#if currentTask}
+        <div class="task-status">
+          <div class="task-header">
+            <h4>
+              任务状态: 
+              <span class="status" style="color: {getStatusColor(currentTask.status)}">
+                {getStatusText(currentTask.status)}
+              </span>
+            </h4>
+            <div class="task-meta">
+              <span>开始时间: {new Date(currentTask.startTime).toLocaleString()}</span>
+              <span>运行时长: {formatDuration(currentTask.startTime, currentTask.endTime)}</span>
+            </div>
+          </div>
+
+          <!-- 进度条 -->
+          {#if currentTask.status === 'running' || currentTask.progress.progress > 0}
+            <div class="progress-info">
+              <div class="progress-details">
+                <div class="progress-stage">阶段: {currentTask.progress.stage}</div>
+                <div class="progress-message">{currentTask.progress.message}</div>
+                {#if currentTask.progress.currentFile}
+                  <div class="current-file">当前: {currentTask.progress.currentFile}</div>
+                {/if}
+                {#if currentTask.progress.totalFiles > 0}
+                  <div class="file-progress">
+                    进度: {currentTask.progress.processedFiles} / {currentTask.progress.totalFiles}
+                  </div>
+                {/if}
+              </div>
+              
+              <div class="progress-bar-container">
+                <div class="progress-bar" style="width: {currentTask.progress.progress}%"></div>
+                <span class="progress-text">{Math.round(currentTask.progress.progress)}%</span>
+              </div>
+            </div>
+          {/if}
+
+          <!-- 任务日志 -->
+          {#if currentTask.logs && currentTask.logs.length > 0}
+            <div class="task-logs">
+              <h5>执行日志</h5>
+              <div class="logs-container">
+                {#each currentTask.logs.slice(-10) as log}
+                  <div class="log-item log-{log.type}">
+                    <span class="log-time">{new Date(log.timestamp).toLocaleTimeString()}</span>
+                    <span class="log-message">{log.message}</span>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          <!-- 操作按钮 -->
+          <div class="task-actions">
+            {#if currentTask.status === 'running'}
+              <button on:click={cancelImport} class="danger-button">取消导入</button>
+            {:else}
+              <button on:click={restart} class="primary-button">重新开始</button>
+            {/if}
+          </div>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -559,36 +599,469 @@
 
   h3 {
     color: #555;
-    margin-bottom: 15px;
-    border-bottom: 2px solid #e0e0e0;
-    padding-bottom: 5px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    margin-bottom: 20px;
   }
 
   h4 {
     color: #666;
-    margin: 15px 0 10px 0;
+    margin: 20px 0 10px 0;
     font-size: 16px;
   }
 
-  .config-section, .process-section, .task-status-section, .stats-section, .logs-section {
+  /* 进度步骤条 */
+  .progress-steps {
+    display: flex;
+    justify-content: space-between;
+    margin: 30px 0;
+    position: relative;
+  }
+
+  .progress-steps::before {
+    content: '';
+    position: absolute;
+    top: 20px;
+    left: 10%;
+    right: 10%;
+    height: 2px;
+    background: #e0e0e0;
+    z-index: 1;
+  }
+
+  .step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    z-index: 2;
+    flex: 1;
+  }
+
+  .step-number {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #e0e0e0;
+    color: #666;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    margin-bottom: 8px;
+    transition: all 0.3s ease;
+  }
+
+  .step.active .step-number {
+    background: #007bff;
+    color: white;
+  }
+
+  .step.completed .step-number {
+    background: #28a745;
+    color: white;
+  }
+
+  .step-title {
+    font-size: 12px;
+    color: #666;
+    text-align: center;
+    max-width: 80px;
+  }
+
+  .step.active .step-title {
+    color: #007bff;
+    font-weight: bold;
+  }
+
+  .step.completed .step-title {
+    color: #28a745;
+  }
+
+  /* 步骤内容 */
+  .step-content {
     background: white;
     border: 1px solid #ddd;
     border-radius: 8px;
-    padding: 20px;
+    padding: 30px;
+    margin: 20px 0;
+    min-height: 400px;
+  }
+
+  /* 按钮样式 */
+  .primary-button {
+    background: #007bff;
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 0.2s;
+  }
+
+  .primary-button:hover:not(:disabled) {
+    background: #0056b3;
+  }
+
+  .primary-button:disabled {
+    background: #6c757d;
+    cursor: not-allowed;
+  }
+
+  .secondary-button {
+    background: #6c757d;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    margin-right: 10px;
+  }
+
+  .secondary-button:hover {
+    background: #5a6268;
+  }
+
+  .danger-button {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+
+  .danger-button:hover {
+    background: #c82333;
+  }
+
+  /* 文件选择 */
+  .file-selection {
+    margin: 20px 0;
+  }
+
+  .selection-options {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    align-items: flex-start;
+  }
+
+  .option-divider {
+    align-self: center;
+    color: #6c757d;
+    font-weight: 500;
+  }
+
+  .manual-input {
+    width: 100%;
+  }
+
+  .manual-input label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 500;
+    color: #555;
+  }
+
+  .path-input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 14px;
+    font-family: 'Courier New', monospace;
+  }
+
+  .path-input:focus {
+    outline: none;
+    border-color: #007bff;
+    box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+  }
+
+  .selected-path {
+    margin-top: 10px;
+    padding: 10px;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    color: #495057;
+    font-family: 'Courier New', monospace;
+    word-break: break-all;
+  }
+
+  /* 步骤操作按钮 */
+  .step-actions {
+    margin-top: 30px;
+    display: flex;
+    gap: 10px;
+  }
+
+  /* 加载动画 */
+  .loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+  }
+
+  .spinner {
+    width: 40px;
+    height: 40px;
+    border: 4px solid #f3f3f3;
+    border-top: 4px solid #007bff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
     margin-bottom: 20px;
+  }
+
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  /* 分析结果摘要 */
+  .analysis-summary {
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    padding: 20px;
+    margin: 20px 0;
+  }
+
+  .table-list {
+    margin-top: 15px;
+  }
+
+     .table-item {
+     display: flex;
+     justify-content: space-between;
+     align-items: center;
+     padding: 12px 0;
+     border-bottom: 1px solid #e9ecef;
+   }
+
+   .table-item:last-child {
+     border-bottom: none;
+   }
+
+   .table-item-main {
+     flex: 1;
+     display: flex;
+     justify-content: space-between;
+     align-items: center;
+   }
+
+   .table-source-file {
+     font-size: 11px;
+     color: #007bff;
+     font-family: 'Courier New', monospace;
+     background: #f8f9fa;
+     padding: 4px 8px;
+     border-radius: 3px;
+     border: 1px solid #dee2e6;
+     margin-left: 10px;
+     white-space: nowrap;
+   }
+
+  .table-name {
+    font-weight: 600;
+    color: #007bff;
+  }
+
+  .table-info {
+    font-size: 12px;
+    color: #6c757d;
+  }
+
+  /* 数据库配置 */
+  .database-config {
+    margin: 20px 0;
   }
 
   .config-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 10px;
-    margin-bottom: 15px;
+    gap: 15px;
+    margin: 15px 0;
+  }
+
+  .config-item {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .config-item label {
+    margin-bottom: 5px;
+    font-weight: 500;
+    color: #555;
   }
 
   .config-item input {
+    padding: 8px 12px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 14px;
+  }
+
+  /* 数据库列表 */
+  .database-list {
+    margin-top: 20px;
+  }
+
+  .database-options {
+    margin: 15px 0;
+  }
+
+  .database-option {
+    display: flex;
+    align-items: center;
+    padding: 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  .database-option:hover {
+    background: #f8f9fa;
+  }
+
+  .database-option input[type="radio"] {
+    margin-right: 12px;
+  }
+
+  .database-info {
+    flex: 1;
+  }
+
+  .database-name {
+    font-weight: 600;
+    color: #333;
+  }
+
+  .database-details {
+    font-size: 12px;
+    color: #6c757d;
+    margin-top: 2px;
+  }
+
+  /* 导入选项 */
+  .import-options {
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    padding: 20px;
+    margin: 20px 0;
+  }
+
+  .option-group {
+    margin: 10px 0;
+  }
+
+  .option-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+    color: #555;
+  }
+
+  .radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .radio-group label {
+    display: flex;
+    align-items: center;
+    font-weight: normal;
+    cursor: pointer;
+  }
+
+  .radio-group input[type="radio"] {
+    margin-right: 8px;
+  }
+
+  /* 表映射 */
+  .table-mapping {
+    margin: 20px 0;
+  }
+
+  .table-actions {
+    margin: 15px 0;
+    display: flex;
+    gap: 10px;
+  }
+
+  .mapping-list {
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .mapping-item {
+    display: flex;
+    align-items: center;
+    padding: 15px;
+    border-bottom: 1px solid #dee2e6;
+    background: white;
+    transition: background-color 0.2s;
+  }
+
+  .mapping-item:last-child {
+    border-bottom: none;
+  }
+
+  .mapping-item.selected {
+    background: #f8f9fa;
+  }
+
+  .mapping-checkbox {
+    margin-right: 15px;
+  }
+
+  .mapping-source {
+    flex: 2;
+    margin-right: 15px;
+  }
+
+  .mapping-source .table-name {
+    font-weight: 600;
+    color: #333;
+  }
+
+     .mapping-source .table-details {
+     font-size: 12px;
+     color: #6c757d;
+     margin-top: 2px;
+   }
+
+   .table-file {
+     font-size: 11px;
+     color: #007bff;
+     margin-top: 3px;
+     font-family: 'Courier New', monospace;
+     background: #f8f9fa;
+     padding: 2px 6px;
+     border-radius: 3px;
+     display: inline-block;
+   }
+
+  .mapping-arrow {
+    margin: 0 15px;
+    font-size: 18px;
+    color: #007bff;
+  }
+
+  .mapping-target {
+    flex: 2;
+  }
+
+  .mapping-target input {
     width: 100%;
     padding: 8px 12px;
     border: 1px solid #ccc;
@@ -596,240 +1069,61 @@
     font-size: 14px;
   }
 
-  .config-item input:disabled {
-    background-color: #f5f5f5;
-    color: #666;
+  .mapping-target input:disabled {
+    background: #f5f5f5;
+    color: #6c757d;
   }
 
-  .config-buttons {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-  }
-
-  .status-connected {
-    color: #28a745;
-    font-weight: bold;
-  }
-
-  .file-selection {
-    display: flex;
-    gap: 15px;
-    align-items: center;
-    margin-bottom: 15px;
-  }
-
-  .selected-path {
-    color: #666;
-    font-style: italic;
-  }
-
-  .process-controls {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-  }
-
-  .process-button {
-    background: #007bff;
-    color: white;
-    border: none;
-    padding: 12px 24px;
-    border-radius: 6px;
-    font-size: 16px;
-    cursor: pointer;
-    font-weight: bold;
-  }
-
-  .process-button:hover:not(:disabled) {
-    background: #0056b3;
-  }
-
-  .process-button:disabled {
-    background: #6c757d;
-    cursor: not-allowed;
-  }
-
-  .cancel-button {
-    background: #dc3545;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .cancel-button:hover {
-    background: #c82333;
-  }
-
-  .toggle-history {
-    background: #6c757d;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .toggle-history:hover {
-    background: #5a6268;
-  }
-
-  .pause-button {
-    background: #ffc107;
-    color: #212529;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-    margin-right: 8px;
-  }
-
-  .pause-button:hover {
-    background: #e0a800;
-  }
-
-  .toggle-pending {
-    background: #17a2b8;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .toggle-pending:hover {
-    background: #138496;
-  }
-
-  .pending-tasks-section {
-    margin-top: 20px;
-    border: 1px solid #e9ecef;
-    border-radius: 6px;
-    padding: 20px;
-    background: #f8f9fa;
-  }
-
-  .pending-tasks-list {
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-  }
-
-  .pending-task-item {
-    border: 1px solid #dee2e6;
-    border-radius: 6px;
-    padding: 15px;
-    background: white;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .pending-task-info {
-    flex: 1;
-  }
-
-  .pending-task-meta {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 10px;
-  }
-
-  .pending-task-actions {
-    margin-left: 15px;
-  }
-
-  .resume-button {
-    background: #28a745;
-    color: white;
-    border: none;
-    padding: 10px 20px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-weight: bold;
-  }
-
-  .resume-button:hover {
-    background: #218838;
-  }
-
+  /* 任务状态 */
   .task-status {
-    font-weight: bold;
-    font-size: 14px;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 20px;
   }
 
-  .task-info {
-    border: 1px solid #e9ecef;
-    border-radius: 6px;
-    padding: 15px;
-    background: #f8f9fa;
+  .task-header {
+    margin-bottom: 20px;
   }
 
   .task-meta {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 10px;
-    margin-bottom: 15px;
-  }
-
-  .meta-item {
     display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .meta-label {
+    gap: 20px;
     font-size: 12px;
     color: #6c757d;
+    margin-top: 5px;
+  }
+
+  .status {
     font-weight: bold;
   }
 
-  .meta-value {
-    font-size: 14px;
-    color: #333;
+  /* 进度信息 */
+  .progress-info {
+    margin: 20px 0;
   }
 
-  .progress-info {
+  .progress-details {
     margin-bottom: 15px;
   }
 
-  .progress-stage {
-    font-weight: bold;
-    color: #007bff;
-    margin-bottom: 5px;
-  }
-
-  .progress-message {
-    color: #666;
-    margin-bottom: 5px;
-  }
-
-  .current-file {
-    color: #28a745;
-    font-family: monospace;
-    margin-bottom: 5px;
-  }
-
-  .file-count {
-    color: #6c757d;
+  .progress-stage, .progress-message, .current-file, .file-progress {
+    margin: 5px 0;
+    font-size: 14px;
   }
 
   .progress-bar-container {
     position: relative;
     background: #e9ecef;
-    border-radius: 10px;
-    height: 25px;
+    border-radius: 4px;
+    height: 20px;
     overflow: hidden;
-    margin-bottom: 15px;
   }
 
   .progress-bar {
     height: 100%;
-    background: linear-gradient(90deg, #28a745, #20c997);
+    background: #007bff;
     transition: width 0.3s ease;
-    border-radius: 10px;
   }
 
   .progress-text {
@@ -837,78 +1131,30 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
+    font-size: 12px;
     font-weight: bold;
     color: #333;
-    font-size: 14px;
   }
 
-  .task-stats {
-    border-top: 1px solid #e9ecef;
-    padding-top: 15px;
-  }
-
-  .stats-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 15px;
-    margin-bottom: 15px;
-  }
-
-  .stat-item {
-    text-align: center;
-    padding: 15px;
-    background: #f8f9fa;
-    border-radius: 6px;
-    border: 1px solid #e9ecef;
-  }
-
-  .stat-label {
-    font-size: 12px;
-    color: #6c757d;
-    margin-bottom: 5px;
-    text-transform: uppercase;
-    font-weight: bold;
-  }
-
-  .stat-value {
-    font-size: 24px;
-    font-weight: bold;
-    color: #007bff;
-  }
-
-  .refresh-stats {
-    background: #28a745;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .refresh-stats:hover {
-    background: #218838;
+  /* 任务日志 */
+  .task-logs {
+    margin: 20px 0;
   }
 
   .logs-container {
-    max-height: 300px;
+    max-height: 200px;
     overflow-y: auto;
-    border: 1px solid #e9ecef;
+    border: 1px solid #dee2e6;
     border-radius: 4px;
     padding: 10px;
     background: #f8f9fa;
   }
 
   .log-item {
+    margin: 5px 0;
+    font-size: 12px;
     display: flex;
     gap: 10px;
-    padding: 5px 0;
-    border-bottom: 1px solid #e9ecef;
-    font-family: monospace;
-    font-size: 12px;
-  }
-
-  .log-item:last-child {
-    border-bottom: none;
   }
 
   .log-time {
@@ -920,68 +1166,22 @@
     flex: 1;
   }
 
-  .log-info .log-message {
-    color: #333;
+  .log-info .log-message { color: #007bff; }
+  .log-success .log-message { color: #28a745; }
+  .log-error .log-message { color: #dc3545; }
+  .log-warning .log-message { color: #ffc107; }
+
+  .task-actions {
+    margin-top: 20px;
+    display: flex;
+    gap: 10px;
   }
 
-  .log-success .log-message {
-    color: #28a745;
-  }
-
-  .log-error .log-message {
-    color: #dc3545;
-  }
-
-  .log-warning .log-message {
-    color: #ffc107;
-  }
-
-  button {
-    background: #6c757d;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 14px;
-  }
-
-  button:hover:not(:disabled) {
-    background: #5a6268;
-  }
-
-  button:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
-  .process-description {
-    background: #f8f9fa;
-    border: 1px solid #e9ecef;
-    border-radius: 6px;
-    padding: 15px;
-    margin-bottom: 20px;
-    text-align: left;
-  }
-
-  .process-description p {
-    margin: 0 0 10px 0;
-    color: #495057;
-    font-weight: 500;
-  }
-
-  .process-description ul {
-    margin: 0;
-    padding-left: 20px;
-    color: #666;
-  }
-
-  .process-description li {
-    margin-bottom: 8px;
-    font-size: 14px;
-  }
-
-  .process-description strong {
-    color: #333;
-  }
+     code {
+     background: #f8f9fa;
+     padding: 2px 6px;
+     border-radius: 3px;
+     font-family: 'Courier New', monospace;
+     color: #e83e8c;
+   }
 </style> 

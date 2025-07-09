@@ -280,7 +280,7 @@ func isKeyTable(tableName string, keyTables []string) bool {
 			}
 		case "会员":
 			// 包含会员的表都匹配
-			if strings.Contains(tableLower, keyLower) {
+			if tableLower == keyLower {
 				return true
 			}
 		case "coin_address":
