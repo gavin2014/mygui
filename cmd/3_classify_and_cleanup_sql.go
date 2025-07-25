@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	SourceDir = "sqls_only"            // 源目录
-	TargetDir = "sqls_classified"      // 分类目标根目录
-	LogFile   = "classify_cleanup.log" // 日志文件
-	OtherDir  = "其他"                   // 未匹配文件的目录名
+	BaseDir   = "G:\\"
+	SourceDir = BaseDir + "sqls_only"            // 源目录
+	TargetDir = BaseDir + "sqls_classified"      // 分类目标根目录
+	LogFile   = BaseDir + "classify_cleanup.log" // 日志文件
+	OtherDir  = "其他"                             // 未匹配文件的目录名
 )
 
 var (

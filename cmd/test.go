@@ -11,6 +11,11 @@ import (
 // ---------- 入口 ----------
 
 func main() {
+
+	// a := `('468db1f5b61936e363ee56f33fb0309a','G016260','d70af64a8af7d969eb45fefd5349738b','d70af64a8af7d969eb45fefd5349738b','','秦海\'珍','秦海军','秦海珍','','会员'`
+	// result := strings.ReplaceAll(a, `\'`, "")
+	// fmt.Println(result)
+	// return
 	// 如果需要测试，取消注释下面这行
 	testMain()
 }
@@ -56,93 +61,361 @@ func testMain() {
 	// 直接测试用户提供的案例
 	fmt.Println("=== 测试用户提供的CREATE TABLE和INSERT ===")
 
-	userCreateTable := `CREATE TABLE user (
-		id int(11) NOT NULL AUTO_INCREMENT,
-		disabled tinyint(1) NOT NULL DEFAULT '0',
-		supply_id bigint(20) NOT NULL DEFAULT '0',
-		app_id bigint(20) NOT NULL DEFAULT '0',
-		auth_key int(11) NOT NULL DEFAULT '1',
-		username varchar(30) NOT NULL DEFAULT '',
-		nickname varchar(50) NOT NULL DEFAULT '',
-		mobile varchar(30) NOT NULL DEFAULT '',
-		mobile_token int(11) NOT NULL DEFAULT '0',
-		email varchar(200) NOT NULL DEFAULT '',
-		guid char(50) NOT NULL DEFAULT '',
-		guid_time int(11) NOT NULL DEFAULT '0',
-		is_reg_im int(11) NOT NULL DEFAULT '0',
-		is_reg_tencent int(11) DEFAULT '0',
-		password varchar(100) NOT NULL DEFAULT '',
-		logo varchar(255) NOT NULL DEFAULT '',
-		logo_source varchar(255) NOT NULL DEFAULT '',
-		approve_user int(11) DEFAULT '-1',
-		truename varchar(30) NOT NULL DEFAULT '',
-		pc_sid varchar(50) NOT NULL DEFAULT '',
-		mobile_sid varchar(50) NOT NULL DEFAULT '',
-		app_sid varchar(50) NOT NULL DEFAULT '',
-		admin_sid varchar(50) NOT NULL DEFAULT '',
-		client_sid varchar(50) NOT NULL DEFAULT '',
-		approve_supply int(11) DEFAULT '-1',
-		approve_mobile tinyint(1) NOT NULL DEFAULT '0',
-		pay_password varchar(100) NOT NULL DEFAULT '',
-		rank int(11) NOT NULL DEFAULT '1',
-		intro varchar(30) NOT NULL DEFAULT '',
-		intro_id int(11) NOT NULL DEFAULT '0',
-		intro_ids_new varchar(10000) DEFAULT NULL,
-		intro_level int(11) NOT NULL DEFAULT '0',
-		intro_num int(11) NOT NULL DEFAULT '0',
-		intro_num_all int(11) NOT NULL DEFAULT '0',
-		lj_money decimal(12,2) DEFAULT '0.00',
-		ycx_money decimal(12,2) DEFAULT '0.00',
-		dprank int(11) DEFAULT '0',
-		sms_num int(11) NOT NULL DEFAULT '0',
-		robot_name varchar(255) NOT NULL DEFAULT '',
-		logo_fandom_bg varchar(255) NOT NULL DEFAULT '',
-		lj_pv decimal(12,2) DEFAULT '0.00',
-		has_approve_times timestamp NULL DEFAULT NULL,
-		ycx_pv decimal(12,2) DEFAULT '0.00',
-		rankv int(11) DEFAULT '0',
-		set_check int(11) NOT NULL DEFAULT '0',
-		admin_password varchar(100) NOT NULL DEFAULT '',
-		offline_approve_supply int(11) DEFAULT '-1',
-		quick_pay decimal(12,2) NOT NULL DEFAULT '100.00',
-		quick_pv decimal(12,2) NOT NULL DEFAULT '0.00',
-		PRIMARY KEY (id),
-		UNIQUE KEY guid (guid)
-	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`
+	// var userCreateTable = "CREATE TABLE `会员` (" +
+	// 	"  `id` char(32) NOT NULL," +
+	// 	"  `编号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `pass1` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `pass2` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `pass3` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `姓名` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `收货人` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `昵称` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `头像` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `注册类型` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `空点` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `空点类型` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `奖金锁` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `注册时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `审核时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `登入时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `状态` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `登陆锁定` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `开户银行` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `银行卡号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `开户名` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `开户地址` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `国家代码` varchar(50) NOT NULL DEFAULT '+086'," +
+	// 	"  `移动电话` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `固定电话` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `证件号码` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `证件类型` tinyint(1) NOT NULL DEFAULT '1'," +
+	// 	"  `fanmian` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `zhengmian` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `认证通过` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `手机修改` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `性别` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `生日` varchar(15) NOT NULL DEFAULT ''," +
+	// 	"  `email` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `微信账号` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `支付宝` varchar(100) NOT NULL DEFAULT ''," +
+	// 	"  `qq` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `国家` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `省份` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `城市` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `地区` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `街道` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `编码` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理国家` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理省份` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理城市` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理地区` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理街道` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `代理编码` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `邮编` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `地址` varchar(255) NOT NULL DEFAULT ''," +
+	// 	"  `关联账号` varchar(50) NOT NULL DEFAULT '0'," +
+	// 	"  `openid` varchar(100) NOT NULL DEFAULT ''," +
+	// 	"  `月收入` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `累计收入` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `已发放奖金` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `最后登入IP` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `是否回本` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `服务中心` decimal(1,0) NOT NULL DEFAULT '0'," +
+	// 	"  `服务中心编号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `注册人编号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `sessionid` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `最后访问时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `备注` varchar(1000) NOT NULL DEFAULT ''," +
+	// 	"  `sn` int(11) NOT NULL AUTO_INCREMENT," +
+	// 	"  `style` tinyint(4) NOT NULL DEFAULT '0'," +
+	// 	"  `系统推荐` tinyint(4) NOT NULL DEFAULT '0'," +
+	// 	"  `申请会员级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `会员级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `赠送会员级别` decimal(3,0) NOT NULL DEFAULT '0'," +
+	// 	"  `会员级别金额` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `会员级别pv` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `会员级别单数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `申请荣衔级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `荣衔级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `赠送荣衔级别` decimal(3,0) NOT NULL DEFAULT '0'," +
+	// 	"  `荣衔级别金额` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `荣衔级别pv` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `荣衔级别单数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_上级编号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `推荐_上级id` char(32) NOT NULL DEFAULT ''," +
+	// 	"  `推荐_推荐人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_被推荐数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_团队人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_团队总人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_层数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐_深度` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `推荐网络显示` varchar(255) NOT NULL DEFAULT '自动'," +
+	// 	"  `部门业绩本日` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `部门业绩本周` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `部门业绩本月` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `部门业绩本年` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `部门业绩累计` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_上级编号` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `管理_上级id` char(32) NOT NULL DEFAULT ''," +
+	// 	"  `管理_位置` varchar(10) NOT NULL DEFAULT ''," +
+	// 	"  `管理_团队人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `管理_团队总人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `管理_层数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `管理网络显示` varchar(255) NOT NULL DEFAULT '自动'," +
+	// 	"  `管理_左区` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `管理_左区团队人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `管理_左区本期业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_左区本日业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_左区累计业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_左区结转业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_右区` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `管理_右区团队人数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `管理_右区本期业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_右区本日业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_右区累计业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理_右区结转业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `上月消费金额` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `考核时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `续约` tinyint(2) NOT NULL DEFAULT '1'," +
+	// 	"  `天数` int(10) NOT NULL DEFAULT '0'," +
+	// 	"  `服务补助拨比金额` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `销售佣金比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `管理佣金下` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金下本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金下本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金下本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金下累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金下比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `管理佣金上` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金上本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金上本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金上本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金上累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理佣金上比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `领导奖` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `领导奖本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `领导奖本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `领导奖本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `领导奖累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `领导奖比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `服务补助` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `复消` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `复消本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `复消本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `复消本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `复消累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `复消比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `管理费` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理费本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理费本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理费本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理费累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理费比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `拨比扣除` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `拨比扣除本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `拨比扣除本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `拨比扣除本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `拨比扣除累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `拨比扣除比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `奖金收入` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `奖金收入本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `奖金收入本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `奖金收入本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `奖金收入累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `奖金收入比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `黑名单` tinyint(1) NOT NULL DEFAULT '0'," +
+	// 	"  `支行信息` varchar(200) NOT NULL DEFAULT ''," +
+	// 	"  `冻结类型` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `收货人电话` char(30) NOT NULL DEFAULT ''," +
+	// 	"  `是否清过积分` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `分享收益` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `分享收益本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `分享收益本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `分享收益本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `分享收益累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `分享收益比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `福利月收入` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `福利积分奖比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `月分红` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `月分红本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `月分红本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `月分红本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `月分红累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `月分红比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `新证件类型` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `直推业绩本日` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推业绩本周` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推业绩本月` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推业绩本年` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推业绩累计` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `可兑换额度` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `已兑换额度` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `管理空升` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `考核消费金额` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `升级时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `共享收益` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `共享收益本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `共享收益本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `共享收益本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `共享收益累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `共享收益比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `申请代理级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `代理级别` decimal(3,0) NOT NULL DEFAULT '1'," +
+	// 	"  `赠送代理级别` decimal(3,0) NOT NULL DEFAULT '0'," +
+	// 	"  `代理级别金额` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `代理级别pv` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `代理级别单数` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `特惠顾客业绩本日` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠顾客业绩本周` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠顾客业绩本月` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠顾客业绩本年` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠顾客业绩累计` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推特惠业绩本日` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推特惠业绩本周` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推特惠业绩本月` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推特惠业绩本年` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `直推特惠业绩累计` decimal(13,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区本日业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区本期业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区本周业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区本月业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区本年业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区结转业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_左区累计业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区本日业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区本期业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区本周业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区本月业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区本年业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区结转业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠业绩_右区累计业绩` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务站` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `特惠考核本月业绩` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠顾客小区业绩` decimal(10,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `特惠考核业绩排序` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `总代考核时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `连续考核时间` int(11) NOT NULL DEFAULT '0'," +
+	// 	"  `新增考核` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `市场收益` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `市场收益本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `市场收益本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `市场收益本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `市场收益累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `市场收益比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `培育收益` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `培育收益本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `培育收益本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `培育收益本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `培育收益累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `培育收益比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  `手动升级代理` tinyint(2) NOT NULL DEFAULT '0'," +
+	// 	"  `提现国家` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `提现省份` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `提现城市` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `提现地区` varchar(50) NOT NULL DEFAULT ''," +
+	// 	"  `服务补助拨比` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助拨比本日` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助拨比本周` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助拨比本月` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助拨比累计` decimal(14,2) NOT NULL DEFAULT '0.00'," +
+	// 	"  `服务补助拨比比例` decimal(5,2) NOT NULL DEFAULT '100.00'," +
+	// 	"  PRIMARY KEY (`id`)," +
+	// 	"  UNIQUE KEY `编号` (`编号`)," +
+	// 	"  KEY `id` (`id`)," +
+	// 	"  KEY `空点` (`空点`)," +
+	// 	"  KEY `审核时间` (`审核时间`)," +
+	// 	"  KEY `状态` (`状态`)," +
+	// 	"  KEY `sn` (`sn`)," +
+	// 	"  KEY `申请会员级别` (`申请会员级别`)," +
+	// 	"  KEY `会员级别` (`会员级别`)," +
+	// 	"  KEY `申请荣衔级别` (`申请荣衔级别`)," +
+	// 	"  KEY `荣衔级别` (`荣衔级别`)," +
+	// 	"  KEY `推荐_层数` (`推荐_层数`)," +
+	// 	"  KEY `推荐_上级编号` (`推荐_上级编号`)," +
+	// 	"  KEY `管理_层数` (`管理_层数`)," +
+	// 	"  KEY `管理_上级编号` (`管理_上级编号`)," +
+	// 	"  KEY `上月消费金额` (`上月消费金额`)," +
+	// 	"  KEY `考核时间` (`考核时间`)," +
+	// 	"  KEY `续约` (`续约`)," +
+	// 	"  KEY `天数` (`天数`)," +
+	// 	"  KEY `服务补助拨比金额` (`服务补助拨比金额`)," +
+	// 	"  KEY `冻结类型` (`冻结类型`)," +
+	// 	"  KEY `收货人电话` (`收货人电话`)," +
+	// 	"  KEY `是否清过积分` (`是否清过积分`)," +
+	// 	"  KEY `福利月收入` (`福利月收入`)," +
+	// 	"  KEY `可兑换额度` (`可兑换额度`)," +
+	// 	"  KEY `已兑换额度` (`已兑换额度`)," +
+	// 	"  KEY `管理空升` (`管理空升`)," +
+	// 	"  KEY `考核消费金额` (`考核消费金额`)," +
+	// 	"  KEY `升级时间` (`升级时间`)," +
+	// 	"  KEY `申请代理级别` (`申请代理级别`)," +
+	// 	"  KEY `代理级别` (`代理级别`)," +
+	// 	"  KEY `服务站` (`服务站`)," +
+	// 	"  KEY `特惠考核本月业绩` (`特惠考核本月业绩`)," +
+	// 	"  KEY `特惠顾客小区业绩` (`特惠顾客小区业绩`)," +
+	// 	"  KEY `特惠考核业绩排序` (`特惠考核业绩排序`)," +
+	// 	"  KEY `总代考核时间` (`总代考核时间`)," +
+	// 	"  KEY `连续考核时间` (`连续考核时间`)," +
+	// 	"  KEY `新增考核` (`新增考核`)," +
+	// 	"  KEY `手动升级代理` (`手动升级代理`)" +
+	// 	") ENGINE=InnoDB AUTO_INCREMENT=24504 DEFAULT CHARSET=utf8mb4;"
 
-	fmt.Println("=== CREATE TABLE 转换结果 ===")
-	convertedCreate, indexes := convertCreateTable(userCreateTable)
-	fmt.Println(convertedCreate + ";")
-	for _, idx := range indexes {
-		fmt.Println(idx + ";")
-	}
-	fmt.Println()
+	// fmt.Println("=== CREATE TABLE 转换结果 ===")
+	// convertedCreate, indexes := convertCreateTable(userCreateTable)
+	// fmt.Println(convertedCreate + ";")
+	// for _, idx := range indexes {
+	// 	fmt.Println(idx + ";")
+	// }
+	// fmt.Println()
 
-	fmt.Println("=== INSERT 转换结果 ===")
-	userInsertSQL := "INSERT INTO `user` VALUES (25,0,2,17,1,'109832','我的','15111111111',0,'','f16f3ac2c16578dee5868c09bd59f427',1538898898,1,0,'51eabc6506b952e15becc1a2ed952224','https://www.ipim.chat/static/common/images/avatar/12.png','https://www.ipim.chat/static/common/images/avatar/12.png',-1,'','','','','','',-1,1,'',1,'',0,NULL,NULL,0,0,0,0.00,0.00,0,0,'','',0.00,NULL,0.00,0,0,'',-1,100.00,0.00),(26,0,2,17,1,'110766','110766','15106648752',0,'','97211a9ea660e73aa04c45e239af72a4',1540374754,1,0,'51eabc6506b952e15becc1a2ed952224','https://www.ipim.chat/upload/avatar/882f775b60ef1a0929a7fc133a3628d1/20180829/e96413cd99cd35fb75afeb652333a05b_thumb.JPEG','https://www.ipim.chat/upload/avatar/882f775b60ef1a0929a7fc133a3628d1/20180829/e96413cd99cd35fb75afeb652333a05b.JPEG',-1,'','','','deq98civpv10kd7rvo0lj6rd96','','',-1,1,'',1,'',0,NULL,NULL,0,0,0,0.00,0.00,0,0,'','',0.00,NULL,0.00,0,0,'',-1,100.00,0.00)"
-	convertedInsert := convertInsertStatementWithSchema(userInsertSQL, userCreateTable)
-	fmt.Println(convertedInsert)
-	fmt.Println()
+	// fmt.Println("=== INSERT 转换结果 ===")
+	// userInsertSQL := "INSERT INTO `会员` VALUES ('404f01a65ef0373f7c346f947456f902','G763649','d70af64a8af7d969eb45fefd5349738b','1c27b465896b7cf5345bd678e559dc4f','','王威','王威','王威','','会员',0,0,0,1586164118,1586164118,0,'有效',0,'','','王威','','','19993949341','','222303196905088015',1,'','',0,0,'','','','','','','中国','吉林省','松原市','宁江区','','1----','','','','','','','','富江苑一期小广场1365号','0','',0.00,0.00,0.00,'',0,0,'G810429','G810429','',0,'',18077,0,0,8,8,0,0.00,0.00,0,1,1,0,0.00,0.00,0,'G305602','bb487abd4c4d7cfaccc32fbdba64560d',0,0,0,0,23,0,'自动',0.00,0.00,0.00,0.00,90.00,'G345411','2a745dbfe4e83efac4f80684c0a1fa99','左',1,1,206,'自动','G237679',0,0.00,0.00,0.00,0.00,'',0,0.00,0.00,0.00,0.00,0.00,1590854400,0,269,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'',2,'19993949341',1,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,'身份证',0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0,1586164118,0.00,0.00,0.00,0.00,0.00,100.00,1,1,0,0.00,0.00,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,90.00,90.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0.00,0.00,2,0,0,0,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'','','','',0.00,0.00,0.00,0.00,0.00,100.00),('4051d8f180d677069faa7278a094f66f','G608753','1c27b465896b7cf5345bd678e559dc4f','1c27b465896b7cf5345bd678e559dc4f','','耿世奇','耿世奇','','','会员',0,0,0,1582803470,1582803470,0,'有效',0,'','','耿世奇','','','15880206913','','',1,'','',0,0,'','','','','','','中国','','','','','0- - - - ','','','','','','','','福建省厦门市湖里区殿前街道高崎社永鑫隆超市','0','',0.00,0.00,0.00,'',0,0,'G123011','G123011','',0,'',6896,0,0,8,8,0,0.00,0.00,0,1,1,0,0.00,0.00,0,'G974270','0ccd097d225fa7e76404de3caa2fd7a8',0,0,0,0,9,0,'自动',0.00,0.00,0.00,0.00,90.00,'G974270','0ccd097d225fa7e76404de3caa2fd7a8','左',4236,4236,157,'自动','G339855',0,0.00,0.00,0.00,0.00,'',0,0.00,0.00,0.00,0.00,0.00,1585584000,0,308,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'',2,'15880206913',1,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,'',0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0,1582803470,0.00,0.00,0.00,0.00,0.00,100.00,1,1,0,0.00,0.00,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,744930.00,744930.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0.00,0.00,1,0,0,0,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'','','','',0.00,0.00,0.00,0.00,0.00,100.00),('405493f2d8c3dec5b802025da1a27553','G142691','d70af64a8af7d969eb45fefd5349738b','d70af64a8af7d969eb45fefd5349738b','','刘芝美','刘芝美','刘芝美','','会员',0,0,0,1572358617,1572358617,0,'有效',0,'','','刘芝美','','','15086989775','','510222197205175025',1,'','',0,0,'','','','','','','中国','重庆','重庆','巴南区','','1----','','','','','','','','双河口镇双河南街','0','',0.00,0.00,0.00,'',0,0,'G241143','G241143','',0,'',4572,0,0,10,10,0,0.00,0.00,0,1,1,0,0.00,0.00,0,'G168542','8b032115b2822096cd09911bcc90d4dd',0,1,0,0,15,0,'自动',0.00,0.00,0.00,0.00,2000.00,'G168542','8b032115b2822096cd09911bcc90d4dd','左',0,0,45,'自动','',0,0.00,0.00,0.00,0.00,'',0,0.00,0.00,0.00,0.00,0.00,1572451200,0,64,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'',2,'15086989775',0,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,'身份证',0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0,1572358617,0.00,0.00,0.00,0.00,0.00,100.00,1,1,0,0.00,0.00,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,0.00,0.00,1,0,0,0,0.00,0.00,0.00,0.00,0.00,100.00,0.00,0.00,0.00,0.00,0.00,100.00,0,'','','','',0.00,0.00,0.00,0.00,0.00,100.00);"
 
-	fmt.Println("=== 转换完成！字段数量完全匹配 ===")
-	fmt.Printf("CREATE TABLE 字段数: %d\n", len(parseColumns(userCreateTable)))
-	fmt.Printf("INSERT VALUES 数量: %d\n", strings.Count(userInsertSQL, ",")+1-strings.Count(userInsertSQL, "INSERT")-strings.Count(userInsertSQL, "VALUES")+1)
+	// convertedInsert := convertInsertStatementWithSchema(userInsertSQL, userCreateTable)
+	// fmt.Println(convertedInsert)
+	// err := os.WriteFile("ttt.sql", []byte(convertedInsert), 0644)
+	// if err != nil {
+	// 	panic(err)
+	// }
+	// fmt.Println()
 
+	// fmt.Println("=== 转换完成！字段数量完全匹配 ===")
+	// clos := parseColumns(userCreateTable)
+	// for _, col := range clos {
+	// 	fmt.Println(col.Name)
+	// }
+	// fmt.Printf("CREATE TABLE 字段数: %d\n", len(parseColumns(userCreateTable)))
+	// fmt.Printf("INSERT VALUES 数量: %d\n", strings.Count(userInsertSQL, ",")+1-strings.Count(userInsertSQL, "INSERT")-strings.Count(userInsertSQL, "VALUES")+1)
+	// return
 	// 如果文件存在，再处理文件
-	filePath := `D:\workspace\go\mygui\cmd\sqls_only_keys\区块链\下架备份_wallet_yushengxingyao_com_tar_wwwipimchat.sql`
+	filePath := `D:\workspace\go\mygui\cmd\sqls_only_keys\商城v3\120_24_170_186_--_112_74_128_41_oushuojituan506_oushuojituan506.sql`
 	if raw, err := os.ReadFile(filePath); err == nil {
 		fmt.Println("=== 处理SQL文件 ===")
 		sqlContent := string(raw)
-		fmt.Printf("数据行数: %d\n", estimateDataCount(sqlContent, "user"))
-		return
+		// fmt.Printf("数据行数: %d\n", estimateDataCount(sqlContent, "user"))
+		// return
 		statements := splitSQLStatements(sqlContent)
 
-		for _, statement := range statements {
+		for k, statement := range statements {
 			statement = strings.TrimSpace(statement)
 			if statement == "" {
 				continue
 			}
-
 			if isCreateTableStatement(statement) {
 				pg, idx := convertCreateTable(statement)
 				fmt.Println(pg + ";")
@@ -154,6 +427,7 @@ func testMain() {
 
 			// 处理INSERT语句 - 需要先找到对应的CREATE TABLE语句
 			if isInsertStatement(statement) {
+
 				// 提取INSERT语句的表名
 				insertTableName := extractInsertTableName(statement)
 
@@ -171,10 +445,16 @@ func testMain() {
 
 				if createTableStmt != "" {
 					convertedInsert := convertInsertStatementWithSchema(statement, createTableStmt)
-					fmt.Println(convertedInsert[:10000])
+					if k == 1 {
+						err := os.WriteFile("ttt.sql", []byte(convertedInsert), 0644)
+						if err != nil {
+							panic(err)
+						}
+						fmt.Println(convertedInsert)
+						return
+					}
 				}
-				fmt.Println()
-				return
+
 			}
 
 		}
@@ -244,7 +524,21 @@ func splitSQLStatements(sqlContent string) []string {
 	var parenLevel int
 
 	// 简单分割方法：基于分号和括号平衡
-	parts := strings.Split(sqlContent, ";")
+	parts := strings.Split(sqlContent, ";\n")
+	if len(parts) == 1 {
+		parts = strings.Split(sqlContent, "\nINSERT")
+		println(len(parts))
+		var newParts []string
+		for _, part := range parts {
+			if strings.Contains(part, "CREATE") {
+				newParts = append(newParts, part)
+			} else {
+				newParts = append(newParts, strings.Split("INSERT"+part, ";\n")...)
+			}
+
+		}
+		parts = newParts
+	}
 
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
@@ -253,7 +547,7 @@ func splitSQLStatements(sqlContent string) []string {
 		}
 
 		if i < len(parts)-1 {
-			part += ";"
+			part += ";\n"
 		}
 
 		currentStatement.WriteString(part)
@@ -325,7 +619,7 @@ func isInsertStatement(statement string) bool {
 
 // 从INSERT语句中提取表名
 func extractInsertTableName(insertSQL string) string {
-	insertTableRegex := regexp.MustCompile(`(?i)INSERT\s+(?:IGNORE\s+)?INTO\s+[` + "`" + `]?([a-zA-Z0-9_\p{Han}]+)[` + "`" + `]?`)
+	insertTableRegex := regexp.MustCompile(`(?i)INSERT\s+(?:IGNORE\s+)?INTO\s+[` + "`" + `]?([\w\p{Han}]+)[` + "`" + `]?`)
 	matches := insertTableRegex.FindStringSubmatch(insertSQL)
 	if len(matches) > 1 {
 		return matches[1]
@@ -401,6 +695,8 @@ func convertCreateTable(createSQL string) (string, []string) {
 func convertInsertStatement(insertSQL string) string {
 	result := insertSQL
 
+	result = strings.ReplaceAll(result, `\''`, `'`)
+
 	// 1. 移除 INSERT IGNORE，PostgreSQL 不支持
 	result = regexp.MustCompile(`(?i)INSERT\s+IGNORE\s+INTO`).ReplaceAllString(result, "INSERT INTO")
 
@@ -452,6 +748,9 @@ func convertInsertStatementWithSchema(insertSQL, createTableSQL string) string {
 	if !strings.HasSuffix(strings.TrimSpace(result), ";") {
 		result = strings.TrimSpace(result) + ";"
 	}
+
+	result = strings.ReplaceAll(result, `\''`, `'`)
+
 	return result
 }
 
@@ -758,6 +1057,8 @@ func convertRowBooleanValues(row string, booleanPositions []int) string {
 			} else if values[pos] == "1" {
 				values[pos] = "TRUE"
 				// fmt.Printf("DEBUG: 位置 %d: 1 -> TRUE\n", pos)
+			} else {
+				values[pos] = "TRUE"
 			}
 		}
 	}
@@ -834,7 +1135,7 @@ type IndexInfo struct {
 // ----------- 解析函数 ----------------
 
 func extractTableName(createSQL string) string {
-	createTableRegex := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[` + "`" + `]?([a-zA-Z0-9_\p{Han}]+)[` + "`" + `]?`)
+	createTableRegex := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[` + "`" + `]?([\w\p{Han}]+)[` + "`" + `]?`)
 	matches := createTableRegex.FindStringSubmatch(createSQL)
 	if len(matches) > 1 {
 		return matches[1]
@@ -956,13 +1257,13 @@ func isConstraintLine(line string) bool {
 		return true
 	}
 
-	// 检查是否是合法的列定义格式：以字母/数字/下划线开头
-	if !regexp.MustCompile(`^\s*[\w` + "`" + `]`).MatchString(lineTrimmed) {
+	// 检查是否是合法的列定义格式：以字母/数字/下划线/中文开头
+	if !regexp.MustCompile(`^\s*[\w\p{Han}` + "`" + `]`).MatchString(lineTrimmed) {
 		return true
 	}
 
 	// 如果行中没有数据类型关键字，可能是约束
-	hasDataType := regexp.MustCompile(`(?i)\b(VARCHAR|CHAR|TEXT|LONGTEXT|MEDIUMTEXT|TINYTEXT|INT|INTEGER|BIGINT|SMALLINT|TINYINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|BOOLEAN|BOOL|DATE|DATETIME|TIMESTAMP|TIME|YEAR|BLOB|LONGBLOB|MEDIUMBLOB|TINYBLOB|ENUM|SET|JSON)\b`).MatchString(lineUpper)
+	hasDataType := regexp.MustCompile(`(?i)\b(VARCHAR|CHAR|TEXT|LONGTEXT|MEDIUMTEXT|TINYTEXT|INT|INTEGER|BIGINT|SMALLINT|TINYINT|MEDIUMINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|BOOLEAN|BOOL|DATE|DATETIME|TIMESTAMP|TIME|YEAR|BLOB|LONGBLOB|MEDIUMBLOB|TINYBLOB|ENUM|SET|JSON)\b`).MatchString(lineUpper)
 	if !hasDataType {
 		return true
 	}
@@ -979,8 +1280,8 @@ func parseColumnDefinition(line string) *ColumnInfo {
 	// 移除反引号
 	line = strings.ReplaceAll(line, "`", "")
 
-	// 更智能的解析：先找到列名和类型
-	nameTypeMatch := regexp.MustCompile(`^(\w+)\s+(\w+(?:\([^)]+\))?)`).FindStringSubmatch(line)
+	// 更智能的解析：先找到列名和类型（支持中文字段名）
+	nameTypeMatch := regexp.MustCompile(`^([\w\p{Han}]+)\s+(\w+(?:\([^)]+\))?)`).FindStringSubmatch(line)
 	if len(nameTypeMatch) < 3 {
 		return nil
 	}
@@ -1066,9 +1367,9 @@ func parseIndexes(createSQL, tableName string) []IndexInfo {
 			// 解析唯一索引
 			var colsMatch []string
 			if strings.HasPrefix(lineUpper, "UNIQUE KEY") {
-				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+KEY\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+KEY\s+([\w\p{Han}]+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
 			} else {
-				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+([\w\p{Han}]+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
 			}
 
 			if len(colsMatch) > 2 {

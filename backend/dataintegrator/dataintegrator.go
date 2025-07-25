@@ -3,9 +3,7 @@ package dataintegrator
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -215,36 +213,6 @@ func (s *DataIntegratorService) CancelCurrentTask() error {
 	return nil
 }
 
-// saveTaskState 保存任务状态到文件
-func (s *DataIntegratorService) saveTaskState() error {
-	if s.currentTask == nil {
-		return nil
-	}
-
-	data, err := json.MarshalIndent(s.currentTask, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	filename := filepath.Join(s.taskStateDir, s.currentTask.ID+".json")
-	return os.WriteFile(filename, data, 0644)
-}
-
-// loadTaskFromFile 从指定文件加载任务
-func (s *DataIntegratorService) loadTaskFromFile(filename string) (*ProcessTask, error) {
-	data, err := os.ReadFile(filename)
-	if err != nil {
-		return nil, err
-	}
-
-	var task ProcessTask
-	if err := json.Unmarshal(data, &task); err != nil {
-		return nil, err
-	}
-
-	return &task, nil
-}
-
 // deleteTaskState 删除任务状态文件
 func (s *DataIntegratorService) deleteTaskState() {
 	if s.currentTask != nil {
@@ -334,383 +302,6 @@ func (s *DataIntegratorService) scanSQLFiles(folderPath string) ([]string, error
 	})
 
 	return files, err
-}
-
-// processSQLFile 处理单个SQL文件
-func (s *DataIntegratorService) processSQLFile(filePath string) error {
-	// 检查文件大小
-	fileInfo, err := os.Stat(filePath)
-	if err != nil {
-		return err
-	}
-
-	fileSizeMB := float64(fileInfo.Size()) / (1024 * 1024)
-
-	// 如果文件较大，使用流式处理
-	if s.config.EnableLargeFile && fileSizeMB > float64(s.config.MaxFileSizeMB)/10 {
-		return s.processSQLFileStream(filePath)
-	}
-
-	// 小文件直接读取处理
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-
-	return s.processSQLContent(string(content), filepath.Base(filePath), "")
-}
-
-// processSQLFileStream 流式处理大SQL文件
-func (s *DataIntegratorService) processSQLFileStream(filePath string) error {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	fileName := filepath.Base(filePath)
-	s.addTaskLog(fmt.Sprintf("流式处理大SQL文件: %s", fileName), "info")
-
-	return s.processSQLFromReader(file, fileName, "")
-}
-
-// processSQLFromReader 从Reader流中处理SQL内容
-func (s *DataIntegratorService) processSQLFromReader(reader io.Reader, fileName, archiveName string) error {
-	bufferSize := s.config.BufferSizeKB * 1024
-	buffer := make([]byte, bufferSize)
-	var sqlBuffer strings.Builder
-	var lineCount int
-
-	for {
-		// 检查任务状态
-		s.taskMutex.RLock()
-		status := s.currentTask.Status
-		s.taskMutex.RUnlock()
-
-		if status == "cancelled" || status == "paused" {
-			return fmt.Errorf("任务已%s", status)
-		}
-
-		n, err := reader.Read(buffer)
-		if n > 0 {
-			content := string(buffer[:n])
-			sqlBuffer.WriteString(content)
-
-			// 按行分割处理，避免内存积累
-			lines := strings.Split(sqlBuffer.String(), "\n")
-
-			// 保留最后一行（可能不完整）
-			if len(lines) > 1 {
-				for i := 0; i < len(lines)-1; i++ {
-					lineCount++
-					// 每处理1000行提供一次进度反馈
-					if lineCount%1000 == 0 {
-						s.addTaskLog(fmt.Sprintf("已处理 %d 行 - %s", lineCount, fileName), "info")
-					}
-				}
-
-				// 处理完整的SQL语句
-				completeContent := strings.Join(lines[:len(lines)-1], "\n")
-				if len(completeContent) > 0 {
-					err := s.processSQLContent(completeContent, fileName, archiveName)
-					if err != nil {
-						s.addTaskLog(fmt.Sprintf("处理SQL内容失败: %v", err), "error")
-					}
-				}
-
-				// 保留最后一行
-				sqlBuffer.Reset()
-				sqlBuffer.WriteString(lines[len(lines)-1])
-			}
-		}
-
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-	}
-
-	// 处理剩余内容
-	if sqlBuffer.Len() > 0 {
-		err := s.processSQLContent(sqlBuffer.String(), fileName, archiveName)
-		if err != nil {
-			s.addTaskLog(fmt.Sprintf("处理剩余SQL内容失败: %v", err), "error")
-		}
-	}
-
-	s.addTaskLog(fmt.Sprintf("完成流式处理: %s，共处理 %d 行", fileName, lineCount), "success")
-	return nil
-}
-
-// processSQLContent 处理SQL内容块
-func (s *DataIntegratorService) processSQLContent(sqlContent, fileName, archiveName string) error {
-	// 识别项目类型
-	projectType := s.identifyProjectTypeFromSQL(sqlContent)
-
-	// 解析SQL语句
-	statements := s.parseSQLStatements(sqlContent)
-
-	// 批量处理语句，减少数据库连接次数
-	batchSize := s.config.BatchSize
-	for i := 0; i < len(statements); i += batchSize {
-		end := i + batchSize
-		if end > len(statements) {
-			end = len(statements)
-		}
-
-		batch := statements[i:end]
-		err := s.processSQLBatch(batch, projectType, fileName)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// processSQLBatch 批量处理SQL语句
-func (s *DataIntegratorService) processSQLBatch(statements []SQLStatement, projectType ProjectType, fileName string) error {
-	// 检查数据库连接
-	if s.db == nil {
-		return fmt.Errorf("数据库未连接")
-	}
-
-	// 开始事务
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	// 批量插入
-	for _, stmt := range statements {
-		record := s.transformSQLToStandard(stmt, projectType, fileName)
-
-		// 插入记录
-		_, err := tx.Exec(`
-			INSERT INTO integrated_data 
-			(project_type, project_name, timestamp, value, category, description, metadata) 
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			record.ProjectType, record.ProjectName, record.Timestamp,
-			record.Value, record.Category, record.Description, record.Metadata)
-
-		if err != nil {
-			return err
-		}
-	}
-
-	// 提交事务
-	return tx.Commit()
-}
-
-// identifyProjectTypeFromSQL 根据SQL内容中的表名识别项目类型
-func (s *DataIntegratorService) identifyProjectTypeFromSQL(sqlContent string) ProjectType {
-	content := strings.ToLower(sqlContent)
-
-	// 销售相关表名
-	salesTables := []string{
-		"sales", "sale", "order", "orders", "invoice", "invoices",
-		"payment", "payments", "revenue", "transaction", "transactions",
-		"customer_order", "sales_data", "billing", "purchase",
-	}
-
-	// 用户相关表名
-	userTables := []string{
-		"user", "users", "customer", "customers", "client", "clients",
-		"member", "members", "account", "accounts", "profile", "profiles",
-		"user_info", "customer_info", "user_profile",
-	}
-
-	// 产品相关表名
-	productTables := []string{
-		"product", "products", "item", "items", "goods", "inventory",
-		"stock", "catalog", "category", "categories", "sku", "product_info",
-		"merchandise", "commodity",
-	}
-
-	// 日志相关表名
-	logTables := []string{
-		"log", "logs", "event", "events", "audit", "activity", "activities",
-		"history", "trace", "tracking", "monitor", "error_log", "access_log",
-		"operation_log", "sys_log",
-	}
-
-	// 检查销售类型
-	for _, table := range salesTables {
-		if strings.Contains(content, table) {
-			return TypeA
-		}
-	}
-
-	// 检查用户类型
-	for _, table := range userTables {
-		if strings.Contains(content, table) {
-			return TypeB
-		}
-	}
-
-	// 检查产品类型
-	for _, table := range productTables {
-		if strings.Contains(content, table) {
-			return TypeC
-		}
-	}
-
-	// 检查日志类型
-	for _, table := range logTables {
-		if strings.Contains(content, table) {
-			return TypeD
-		}
-	}
-
-	// 默认为其他类型
-	return TypeE
-}
-
-// parseSQLStatements 解析SQL语句
-func (s *DataIntegratorService) parseSQLStatements(sqlContent string) []SQLStatement {
-	var statements []SQLStatement
-
-	// 按分号分割SQL语句
-	lines := strings.Split(sqlContent, ";")
-
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		stmt := s.parseSingleStatement(line)
-		if stmt.Type != "" {
-			statements = append(statements, stmt)
-		}
-	}
-
-	return statements
-}
-
-// parseSingleStatement 解析单个SQL语句
-func (s *DataIntegratorService) parseSingleStatement(stmt string) SQLStatement {
-	stmt = strings.TrimSpace(stmt)
-	upper := strings.ToUpper(stmt)
-
-	result := SQLStatement{
-		Content: stmt,
-		Values:  make(map[string]string),
-	}
-
-	// 识别SQL语句类型
-	if strings.HasPrefix(upper, "INSERT") {
-		result.Type = "INSERT"
-		result.TableName = extractTableName(stmt, "INSERT INTO")
-		result.Operation = "数据插入"
-		result.RowCount = s.estimateInsertRowCount(stmt)
-	} else if strings.HasPrefix(upper, "UPDATE") {
-		result.Type = "UPDATE"
-		result.TableName = extractTableName(stmt, "UPDATE")
-		result.Operation = "数据更新"
-		result.RowCount = 1 // UPDATE通常影响少量行
-	} else if strings.HasPrefix(upper, "DELETE") {
-		result.Type = "DELETE"
-		result.TableName = extractTableName(stmt, "DELETE FROM")
-		result.Operation = "数据删除"
-		result.RowCount = 1
-	} else if strings.HasPrefix(upper, "CREATE TABLE") {
-		result.Type = "CREATE"
-		result.TableName = extractTableName(stmt, "CREATE TABLE")
-		result.Operation = "创建表"
-		result.RowCount = 0
-	} else if strings.HasPrefix(upper, "ALTER TABLE") {
-		result.Type = "ALTER"
-		result.TableName = extractTableName(stmt, "ALTER TABLE")
-		result.Operation = "修改表结构"
-		result.RowCount = 0
-	} else if strings.HasPrefix(upper, "DROP TABLE") {
-		result.Type = "DROP"
-		result.TableName = extractTableName(stmt, "DROP TABLE")
-		result.Operation = "删除表"
-		result.RowCount = 0
-	} else {
-		result.Type = "OTHER"
-		result.Operation = "其他操作"
-		result.RowCount = 0
-	}
-
-	return result
-}
-
-// estimateInsertRowCount 估算INSERT语句影响的行数
-func (s *DataIntegratorService) estimateInsertRowCount(stmt string) int {
-	upper := strings.ToUpper(stmt)
-
-	// 如果是 INSERT INTO ... VALUES (...), (...), (...)，计算VALUES的数量
-	if strings.Contains(upper, "VALUES") {
-		valuesIdx := strings.Index(upper, "VALUES")
-		valuesSection := stmt[valuesIdx:]
-
-		// 简单计算括号对的数量
-		count := strings.Count(valuesSection, "),(")
-		if count > 0 {
-			return count + 1 // 括号对数量+1
-		}
-
-		// 如果只有一个VALUES，返回1
-		if strings.Contains(valuesSection, "(") && strings.Contains(valuesSection, ")") {
-			return 1
-		}
-	}
-
-	return 1
-}
-
-// transformSQLToStandard 将SQL语句转换为标准格式
-func (s *DataIntegratorService) transformSQLToStandard(stmt SQLStatement, projectType ProjectType, fileName string) StandardRecord {
-	var standardRecord StandardRecord
-
-	standardRecord.ProjectType = int(projectType)
-	standardRecord.ProjectName = fileName
-	standardRecord.Timestamp = time.Now()
-	standardRecord.Value = float64(stmt.RowCount)
-
-	// 根据项目类型设置分类
-	switch projectType {
-	case TypeA: // 销售类型
-		standardRecord.Category = "sales_sql"
-		standardRecord.Description = fmt.Sprintf("%s操作 - 表:%s - %s",
-			stmt.Type, stmt.TableName, stmt.Operation)
-	case TypeB: // 用户类型
-		standardRecord.Category = "user_sql"
-		standardRecord.Description = fmt.Sprintf("%s操作 - 表:%s - %s",
-			stmt.Type, stmt.TableName, stmt.Operation)
-	case TypeC: // 产品类型
-		standardRecord.Category = "product_sql"
-		standardRecord.Description = fmt.Sprintf("%s操作 - 表:%s - %s",
-			stmt.Type, stmt.TableName, stmt.Operation)
-	case TypeD: // 日志类型
-		standardRecord.Category = "log_sql"
-		standardRecord.Description = fmt.Sprintf("%s操作 - 表:%s - %s",
-			stmt.Type, stmt.TableName, stmt.Operation)
-	default: // 其他类型
-		standardRecord.Category = "other_sql"
-		standardRecord.Description = fmt.Sprintf("%s操作 - 表:%s - %s",
-			stmt.Type, stmt.TableName, stmt.Operation)
-	}
-
-	// 将SQL语句的详细信息存储为JSON
-	metadata := map[string]interface{}{
-		"sql_type":    stmt.Type,
-		"table_name":  stmt.TableName,
-		"operation":   stmt.Operation,
-		"row_count":   stmt.RowCount,
-		"sql_content": stmt.Content,
-	}
-
-	metadataJSON, _ := json.Marshal(metadata)
-	standardRecord.Metadata = string(metadataJSON)
-
-	return standardRecord
 }
 
 // GetProcessedDataStats 获取处理后的数据统计
@@ -873,10 +464,10 @@ func (s *DataIntegratorService) AnalyzeSQLFiles(folderPath string) ([]TableInfo,
 		}
 		if len(tables) > 0 {
 			fmt.Println(tables[0].Name)
+			allTables = append(allTables, tables...)
 		} else {
 			fmt.Println("没有找到表结构")
 		}
-		allTables = append(allTables, tables...)
 	}
 
 	return allTables, nil
@@ -911,8 +502,21 @@ func (s *DataIntegratorService) parseTablesFromFile(filePath string) ([]TableInf
 			table.FilePath = filePath
 			// 估算数据行数
 			table.DataCount = estimateDataCount(sqlContent, table.Name)
-			table.HasData = table.DataCount > 0
-			tables = append(tables, *table)
+			// 如果数据行数大于1000，则认为有数据 important
+			if table.DataCount > 1000 {
+				table.HasData = table.DataCount > 0
+				tables = append(tables, *table)
+			}
+		}
+	}
+	// 存在同名表，就放弃当前文件
+	if len(tables) > 1 {
+		for i, table := range tables {
+			for j, t := range tables {
+				if table.Name == t.Name && i != j {
+					return nil, fmt.Errorf("存在同名表: %s", table.Name)
+				}
+			}
 		}
 	}
 
@@ -1136,7 +740,8 @@ func (s *DataIntegratorService) runImportTask(folderPath string, config ImportCo
 		err := s.importSingleTable(folderPath, mapping, targetDB, config.OverwriteMode)
 		if err != nil {
 			s.addTaskLog(fmt.Sprintf("导入表 %s 失败: %v", mapping.SourceTable, err), "error")
-			continue
+			return
+			//continue
 		}
 
 		s.addTaskLog(fmt.Sprintf("成功导入表: %s -> %s", mapping.SourceTable, mapping.TargetTable), "success")
@@ -1193,7 +798,6 @@ func (s *DataIntegratorService) importSingleTable(folderPath string, mapping Tab
 			// 替换表名并转换MySQL语法为PostgreSQL
 			stmt = strings.ReplaceAll(stmt, "CREATE TABLE `"+mapping.SourceTable, "CREATE TABLE `"+mapping.TargetTable)
 			pg, idx := convertCreateTable(stmt)
-			fmt.Println(pg + ";")
 			createTableSQL = pg + ";"
 			createTableMysqlSQL = stmt
 			for _, ix := range idx {
@@ -1210,6 +814,12 @@ func (s *DataIntegratorService) importSingleTable(folderPath string, mapping Tab
 			convertedInsert := convertInsertStatementWithSchema(stmt, createTableMysqlSQL)
 			insertStatements = append(insertStatements, convertedInsert)
 		}
+
+	}
+	if len(insertStatements) == 0 {
+		fmt.Println(fmt.Sprintf("表 %s 没有INSERT语句", mapping.SourceTable), "err")
+		s.addTaskLog(fmt.Sprintf("表 %s 没有INSERT语句", mapping.SourceTable), "error")
+
 	}
 
 	if !foundTable {
@@ -1234,53 +844,53 @@ func (s *DataIntegratorService) importSingleTable(folderPath string, mapping Tab
 		}
 	}
 
-	// 开始事务
-	tx, err := targetDB.Begin()
-	if err != nil {
-		return fmt.Errorf("开始事务失败: %v", err)
-	}
-	defer tx.Rollback()
-
 	// 1. 首先创建表
 	s.addTaskLog(fmt.Sprintf("创建表: %s", mapping.TargetTable), "info")
 	s.addTaskLog(fmt.Sprintf("转换后的CREATE TABLE SQL: %s", createTableSQL), "info")
-	fmt.Println(createTableSQL)
-	_, err = tx.Exec(createTableSQL)
+	_, err = targetDB.Exec(createTableSQL)
 	if err != nil {
+		os.WriteFile("temp.sql", []byte(createTableSQL), 0644)
 		return fmt.Errorf("创建表失败: %v\nSQL: %s", err, createTableSQL)
 	}
 
-	// 2. 批量插入数据
-	if len(insertStatements) > 0 {
-		s.addTaskLog(fmt.Sprintf("插入 %d 条SQL语句到表: %s", len(insertStatements), mapping.TargetTable), "info")
-
-		batchSize := 50 // 每批处理50条INSERT语句
-		for i := 0; i < len(insertStatements); i += batchSize {
-			end := i + batchSize
-			if end > len(insertStatements) {
-				end = len(insertStatements)
+	for k, insertStatement := range insertStatements {
+		_, err = targetDB.Exec(insertStatement)
+		if err != nil {
+			os.WriteFile("temp.sql", []byte(insertStatement), 0644)
+			if !strings.Contains(err.Error(), "重复键违反唯一约束") {
+				return fmt.Errorf("执行INSERT语句失败 (第%d条): %v\nSQL: %s", k, err, insertStatement)
 			}
-
-			// 执行当前批次的INSERT语句
-			for j := i; j < end; j++ {
-				_, err = tx.Exec(insertStatements[j])
-				if err != nil {
-					return fmt.Errorf("执行INSERT语句失败 (第%d条): %v\nSQL: %s", j+1, err, insertStatements[j])
-				}
-			}
-
-			// 更新进度
-			progress := float64(end) / float64(len(insertStatements)) * 100
-			s.addTaskLog(fmt.Sprintf("表 %s 数据插入进度: %.1f%% (%d/%d)",
-				mapping.TargetTable, progress, end, len(insertStatements)), "info")
 		}
+		// 更新进度
+		progress := float64(k+1) / float64(len(insertStatements)) * 100
+		s.addTaskLog(fmt.Sprintf("表 %s 数据插入进度: %.1f%% (%d/%d)",
+			mapping.TargetTable, progress, k, len(insertStatements)), "info")
 	}
+	// // 2. 批量插入数据
+	// if len(insertStatements) > 0 {
+	// 	s.addTaskLog(fmt.Sprintf("插入 %d 条SQL语句到表: %s", len(insertStatements), mapping.TargetTable), "info")
 
-	// 提交事务
-	err = tx.Commit()
-	if err != nil {
-		return fmt.Errorf("提交事务失败: %v", err)
-	}
+	// 	batchSize := 50 // 每批处理50条INSERT语句
+	// 	for i := 0; i < len(insertStatements); i += batchSize {
+	// 		end := i + batchSize
+	// 		if end > len(insertStatements) {
+	// 			end = len(insertStatements)
+	// 		}
+
+	// 		// 执行当前批次的INSERT语句
+	// 		for j := i; j < end; j++ {
+	// 			_, err = targetDB.Exec(insertStatements[j])
+	// 			if err != nil {
+	// 				return fmt.Errorf("执行INSERT语句失败 (第%d条): %v\nSQL: %s", j+1, err, insertStatements[j])
+	// 			}
+	// 		}
+
+	// 		// 更新进度
+	// 		progress := float64(end) / float64(len(insertStatements)) * 100
+	// 		s.addTaskLog(fmt.Sprintf("表 %s 数据插入进度: %.1f%% (%d/%d)",
+	// 			mapping.TargetTable, progress, end, len(insertStatements)), "info")
+	// 	}
+	// }
 
 	s.addTaskLog(fmt.Sprintf("成功导入表 %s，包含 %d 条INSERT语句", mapping.TargetTable, len(insertStatements)), "success")
 	return nil
@@ -1294,6 +904,7 @@ func isInsertStatement(statement string) bool {
 // 根据CREATE TABLE schema精确转换INSERT语句
 func convertInsertStatementWithSchema(insertSQL, createTableSQL string) string {
 	result := insertSQL
+	result = strings.ReplaceAll(result, `\'`, "")
 
 	// 1. 移除 INSERT IGNORE，PostgreSQL 不支持
 	result = regexp.MustCompile(`(?i)INSERT\s+IGNORE\s+INTO`).ReplaceAllString(result, "INSERT INTO")
@@ -1317,6 +928,8 @@ func convertInsertStatementWithSchema(insertSQL, createTableSQL string) string {
 	if !strings.HasSuffix(strings.TrimSpace(result), ";") {
 		result = strings.TrimSpace(result) + ";"
 	}
+
+	result = strings.ReplaceAll(result, `\'`, "")
 	return result
 }
 
@@ -1336,7 +949,7 @@ func convertInsertValuesWithSchema(insertSQL, createTableSQL string) string {
 	result = convertBooleanValuesWithSchema(result, createTableSQL)
 
 	// 处理一些转义字符
-	result = strings.ReplaceAll(result, "\\'", "''")  // MySQL 单引号转义转为 PostgreSQL 格式
+	//result = strings.ReplaceAll(result, "\\'", "''")  // MySQL 单引号转义转为 PostgreSQL 格式
 	result = strings.ReplaceAll(result, "\\\"", "\"") // 双引号转义
 
 	return result
@@ -1474,6 +1087,8 @@ func convertRowBooleanValues(row string, booleanPositions []int) string {
 			} else if values[pos] == "1" {
 				values[pos] = "TRUE"
 				// fmt.Printf("DEBUG: 位置 %d: 1 -> TRUE\n", pos)
+			} else {
+				values[pos] = "TRUE"
 			}
 		}
 	}
@@ -1587,16 +1202,30 @@ func splitSQLStatements(sqlContent string) []string {
 	var parenLevel int
 
 	// 简单分割方法：基于分号和括号平衡
-	parts := strings.Split(sqlContent, ";")
+	parts := strings.Split(sqlContent, ";\n")
+
+	if len(parts) == 1 {
+		parts = strings.Split(sqlContent, "\nINSERT")
+		println(len(parts))
+		var newParts []string
+		for _, part := range parts {
+			if strings.Contains(part, "CREATE") {
+				newParts = append(newParts, part)
+			} else {
+				newParts = append(newParts, strings.Split("INSERT"+part, ";\n")...)
+			}
+
+		}
+		parts = newParts
+	}
 
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-
 		if i < len(parts)-1 {
-			part += ";"
+			part += ";\n"
 		}
 
 		currentStatement.WriteString(part)
@@ -1887,12 +1516,13 @@ func isConstraintLine(line string) bool {
 	}
 
 	// 检查是否是合法的列定义格式：以字母/数字/下划线开头
-	if !regexp.MustCompile(`^\s*[\w` + "`" + `]`).MatchString(lineTrimmed) {
+	//if !regexp.MustCompile(`^\s*[\w` + "`" + `]`).MatchString(lineTrimmed) {
+	if !regexp.MustCompile(`^\s*[\w\p{Han}` + "`" + `]`).MatchString(lineTrimmed) {
 		return true
 	}
 
 	// 如果行中没有数据类型关键字，可能是约束
-	hasDataType := regexp.MustCompile(`(?i)\b(VARCHAR|CHAR|TEXT|LONGTEXT|MEDIUMTEXT|TINYTEXT|INT|INTEGER|BIGINT|SMALLINT|TINYINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|BOOLEAN|BOOL|DATE|DATETIME|TIMESTAMP|TIME|YEAR|BLOB|LONGBLOB|MEDIUMBLOB|TINYBLOB|ENUM|SET|JSON)\b`).MatchString(lineUpper)
+	hasDataType := regexp.MustCompile(`(?i)\b(VARCHAR|CHAR|TEXT|LONGTEXT|MEDIUMTEXT|TINYTEXT|INT|INTEGER|BIGINT|SMALLINT|TINYINT|MEDIUMINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|BOOLEAN|BOOL|DATE|DATETIME|TIMESTAMP|TIME|YEAR|BLOB|LONGBLOB|MEDIUMBLOB|TINYBLOB|ENUM|SET|JSON)\b`).MatchString(lineUpper)
 	if !hasDataType {
 		return true
 	}
@@ -1910,7 +1540,9 @@ func parseColumnDefinition(line string) *ColumnInfo {
 	line = strings.ReplaceAll(line, "`", "")
 
 	// 更智能的解析：先找到列名和类型
-	nameTypeMatch := regexp.MustCompile(`^(\w+)\s+(\w+(?:\([^)]+\))?)`).FindStringSubmatch(line)
+	//nameTypeMatch := regexp.MustCompile(`^(\w+)\s+(\w+(?:\([^)]+\))?)`).FindStringSubmatch(line)
+	nameTypeMatch := regexp.MustCompile(`^([\w\p{Han}]+)\s+(\w+(?:\([^)]+\))?)`).FindStringSubmatch(line)
+
 	if len(nameTypeMatch) < 3 {
 		return nil
 	}
@@ -1996,9 +1628,11 @@ func parseIndexes(createSQL, tableName string) []IndexInfo {
 			// 解析唯一索引
 			var colsMatch []string
 			if strings.HasPrefix(lineUpper, "UNIQUE KEY") {
-				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+KEY\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				//colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+KEY\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+KEY\s+([\w\p{Han}]+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
 			} else {
-				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				//colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+(\w+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
+				colsMatch = regexp.MustCompile(`(?i)UNIQUE\s+([\w\p{Han}]+)\s*\(([^)]+)\)`).FindStringSubmatch(lineClean)
 			}
 
 			if len(colsMatch) > 2 {
@@ -2109,74 +1743,4 @@ func mapType(col ColumnInfo) string {
 
 func quote(id string) string {
 	return `"` + strings.ReplaceAll(id, `"`, `""`) + `"`
-}
-
-// isCreateTableForTarget 判断语句是否为指定表的CREATE TABLE语句
-func (s *DataIntegratorService) isCreateTableForTarget(stmt, tableName string) bool {
-	stmtUpper := strings.ToUpper(stmt)
-	tableNameUpper := strings.ToUpper(tableName)
-
-	// 必须包含CREATE TABLE
-	if !strings.Contains(stmtUpper, "CREATE TABLE") {
-		return false
-	}
-
-	// 提取CREATE TABLE后面的表名
-	createTableIdx := strings.Index(stmtUpper, "CREATE TABLE")
-	if createTableIdx == -1 {
-		return false
-	}
-
-	remaining := stmt[createTableIdx+len("CREATE TABLE"):]
-	remaining = strings.TrimSpace(remaining)
-
-	// 处理 IF NOT EXISTS
-	if strings.HasPrefix(strings.ToUpper(remaining), "IF NOT EXISTS") {
-		remaining = remaining[len("IF NOT EXISTS"):]
-		remaining = strings.TrimSpace(remaining)
-	}
-
-	// 提取表名（到第一个空格或括号）
-	words := strings.FieldsFunc(remaining, func(c rune) bool {
-		return c == ' ' || c == '(' || c == '\t' || c == '\n' || c == '\r'
-	})
-
-	if len(words) > 0 {
-		extractedTableName := strings.Trim(words[0], "`\"'[]")
-		return strings.ToUpper(extractedTableName) == tableNameUpper
-	}
-
-	return false
-}
-
-// findTableSourceFile 查找指定表名的源文件
-func (s *DataIntegratorService) findTableSourceFile(folderPath, tableName string) (string, error) {
-	files, err := s.scanSQLFiles(folderPath)
-	if err != nil {
-		return "", err
-	}
-
-	for _, file := range files {
-		content, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-
-		sqlContent := string(content)
-		statements := splitSQLStatements(sqlContent)
-
-		for _, stmt := range statements {
-			stmt = strings.TrimSpace(stmt)
-			if stmt == "" {
-				continue
-			}
-
-			// 查找CREATE TABLE语句
-			if s.isCreateTableForTarget(stmt, tableName) {
-				return file, nil
-			}
-		}
-	}
-
-	return "", fmt.Errorf("在任何SQL文件中都未找到表 %s 的定义", tableName)
 }

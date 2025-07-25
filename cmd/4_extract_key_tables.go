@@ -36,9 +36,10 @@ var md5Cache = make(map[string]string)
 
 func main() {
 	const (
-		sourceDir = "sqls_classified"  // 源目录
-		targetDir = "sqls_only_keys"   // 目标目录
-		logFile   = "extract_keys.log" // 日志文件
+		BaseDir   = "G:\\"
+		sourceDir = BaseDir + "sqls_classified"  // 源目录
+		targetDir = BaseDir + "sqls_only_keys"   // 目标目录
+		logFile   = BaseDir + "extract_keys.log" // 日志文件
 	)
 
 	fmt.Println("=== SQL关键表提取工具 ===")

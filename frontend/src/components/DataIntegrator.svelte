@@ -110,13 +110,22 @@
       return;
     }
 
-    // 初始化表映射配置
-    tableMappings = tables.map(table => ({
-      sourceTable: table.name,
-      targetTable: table.name, // 默认使用相同名称
-      selected: true, // 默认全选
-      sourceFile: table.fileName
-    }));
+    // 名称计数器：记录每个表名出现的次数
+    const nameCount = {};
+
+    // 初始化表映射配置，并为 targetTable 添加序号
+    tableMappings = tables.map(table => {
+      const baseName = table.name;
+      nameCount[baseName] = (nameCount[baseName] || 0) + 1;
+      const numberedName = `${baseName}_${nameCount[baseName]}`;
+
+      return {
+        sourceTable: baseName,
+        targetTable: numberedName, // 添加序号后的目标表名
+        selected: true,
+        sourceFile: table.fileName
+      };
+    });
 
     currentStep = 4;
   }

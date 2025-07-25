@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	SourceDir = "sqls"         // 源目录
-	TargetDir = "sqls_only"    // 目标目录
-	CacheFile = ".dedup_cache" // 缓存文件
-	LogFile   = "dedup.log"    // 日志文件
+	BaseDir   = "G:\\"
+	SourceDir = BaseDir + "sqls"         // 源目录
+	TargetDir = BaseDir + "sqls_only"    // 目标目录
+	CacheFile = BaseDir + ".dedup_cache" // 缓存文件
+	LogFile   = BaseDir + "dedup.log"    // 日志文件
 )
 
 type DeduplicationCache struct {
