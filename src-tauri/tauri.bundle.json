@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../ocr/dist/ocr-worker/": "ocr-worker/",
+      "../ocr/models/": "ocr-models/"
+    }
+  }
+}

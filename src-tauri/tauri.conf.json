@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "随手台",
+  "mainBinaryName": "mygui",
+  "version": "0.2.1",
+  "identifier": "local.mygui.palette",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main", "create": false, "title": "随手台", "width": 650, "height": 100,
+        "minWidth": 480, "minHeight": 75, "visible": false, "decorations": false,
+        "center": true, "skipTaskbar": true, "alwaysOnTop": true, "resizable": false,
+        "transparent": true, "shadow": false, "backgroundColor": "#00000000"
+      },
+      {
+        "label": "pin", "title": "随手台贴图", "url": "index.html?view=pin",
+        "width": 380, "height": 240, "visible": false, "focus": false,
+        "focusable": false, "decorations": false, "skipTaskbar": true,
+        "resizable": false, "alwaysOnTop": true, "backgroundColor": "#10151d"
+      },
+      {
+        "label": "capture", "title": "随手台截图", "url": "index.html?view=capture",
+        "width": 500, "height": 300, "visible": false, "decorations": false,
+        "skipTaskbar": true, "resizable": false, "alwaysOnTop": true,
+        "backgroundColor": "#10151d"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": { "nsis": { "languages": ["SimpChinese", "English"] } }
+  }
+}
+
+
