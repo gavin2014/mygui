@@ -1,17 +1,55 @@
-# 随手台
+<div align="center">
 
-随手台是一个 Windows 桌面工具。按 `Alt+X` 呼出面板，输入或粘贴内容后选择推荐操作。按 `F3` 将剪贴板里的图片或文字置顶，按 `Esc` 取消贴图。按 `Ctrl+Shift+A` 截取鼠标所在显示器的区域，拖动选区后松开即可复制，`Esc` 或右键取消。三个全局快捷键都可以在设置里修改。
+# 随手台 · mygui
 
-- `↑` / `↓` 选择操作，`Enter` 执行，`Shift+Enter` 在输入框换行。编辑多行文本时，可用 `Alt+↑` / `Alt+↓` 选择操作。
-- 输入 `2*(3+4)` 或 `0.1+0.2` 会推荐计算器，支持加减乘除、小数、括号以及 `×`、`÷`。
-- 本地工具包括 JSON 格式化、秒级和毫秒级时间戳转日期、Base64、URL、十六进制解码。「所有工具」提供 AES-GCM 解密，输入为 Base64 编码的密文和末尾的 16 字节认证标签，并单独填写十六进制密钥和 12 字节 IV。
-- 粘贴或选择图片后，可用 PP-OCRv6 Tiny 在本机提取文字，再复制或继续处理。首次执行会加载模型，连续识别复用进程，空闲约 60 秒后释放 OCR 内存。
-- 翻译默认使用 MyMemory 的免费在线服务，无需密钥，支持中、英、日、韩语文本，免费额度由服务商提供。点击翻译后才会发送文字。设置中也可改用自定义 OpenAI 兼容接口，密钥仅保留在本次运行的内存里。
-- 贴图支持拖动，同时显示一张；剪贴板有新内容时，再按贴图快捷键会替换当前贴图。从托盘菜单可退出程序。
+**按一下 `Alt + X`，就地处理手边的文字和图片。**
 
-## 开发
+一款面向 Windows 的键盘优先命令面板。粘贴内容，获取操作推荐，然后回到手头的工作。
 
-需要 Windows x64、Node.js 20.19+ 或 22.12+、Rust 1.92+ 的 MSVC 工具链、Visual Studio C++ Build Tools、WebView2 和 `uv`。以下命令在 PowerShell 7 和项目根目录中运行。
+[![下载 Windows x64 安装包](https://img.shields.io/badge/下载-Windows%20x64-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gavin2014/mygui/releases/latest/download/mygui-windows-x64-setup.exe)
+[![GitHub Stars](https://img.shields.io/github/stars/gavin2014/mygui?style=for-the-badge&logo=github&color=d97706)](https://github.com/gavin2014/mygui/stargazers)
+[![MIT License](https://img.shields.io/badge/License-MIT-2563eb?style=for-the-badge)](LICENSE)
+
+**简体中文** · [English](README.en.md)
+
+<img src="docs/images/command-palette.png" width="800" alt="随手台在深色半透明命令面板里格式化 JSON，并提供复制按钮">
+
+</div>
+
+## 打开就能用
+
+从 [GitHub Releases](https://github.com/gavin2014/mygui/releases/latest) 下载并运行 `mygui-windows-x64-setup.exe`。安装包包含离线 OCR 所需的模型和运行时。
+
+| 默认快捷键 | 操作 |
+| :--- | :--- |
+| `Alt + X` | 呼出半透明命令面板。输入或粘贴后，用 `↑` / `↓` 选择操作，按 `Enter` 执行。 |
+| `Ctrl + Shift + A` | 截取鼠标所在屏幕的选区，松开鼠标即复制到剪贴板。 |
+| `F3` | 将剪贴板中的图片或文字钉在最前面，可拖动，按 `Esc` 取消。 |
+
+三个全局快捷键都可在设置中修改。在面板里按 `Shift + Enter` 换行，多行输入时用 `Alt + ↑` / `Alt + ↓` 选择操作。
+
+## 一个输入框，按内容推荐工具
+
+| 输入 | 能做什么 |
+| :--- | :--- |
+| `{"name":"mygui","platform":"Windows"}` | 校验并格式化 JSON，结果可直接复制。 |
+| `1735689600` 或 13 位时间戳 | 同时查看本地日期时间和 UTC。 |
+| `SGVsbG8=`、`%E4%BD%A0` 或 `0x4869` | 解码 Base64、URL 百分号编码或十六进制。 |
+| `0.1 + 0.2` 或 `2 × (3 + 4)` | 用十进制计算器处理四则运算和括号。 |
+| 剪贴板里的图片 | 通过 PP-OCRv6 Tiny 在本机提取文字。 |
+| 一段自然语言 | 默认用 MyMemory 翻译，有免费额度，无需 API 密钥。也可配置 OpenAI 兼容接口。 |
+
+「所有工具」还提供 AES-GCM 解密，适用于已知密钥和 IV 的数据。输入为 Base64 编码的密文及其末尾的 16 字节认证标签。
+
+## 本机处理与版本更新
+
+截图、贴图、OCR、计算和文本转换都在本机执行。主动运行翻译时，应用会把文本发送给所选服务。在「设置 → 版本更新」可以直接检查公开的 GitHub Releases，无需登录。点击「下载并安装」后，应用验证版本签名再启动安装。
+
+主面板保持待命，截图和贴图窗口按需创建。OCR 通过 RapidOCR 和 ONNX Runtime 在 CPU 上运行，首次识别时加载模型，空闲约 60 秒后释放 OCR 进程。
+
+## 从源码运行
+
+使用 Windows x64、PowerShell 7、Node.js 20.19+ 或 22.12+、Rust 1.92+ MSVC 工具链、Visual Studio C++ Build Tools、WebView2 和 `uv`。
 
 ```powershell
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
@@ -22,25 +60,21 @@ uv pip sync ocr/requirements.txt
 npm run tauri -- dev
 ```
 
-## 安装包
+界面基于 **Tauri 2、Vue 3 和 TypeScript**，**Rust** 负责全局快捷键、剪贴板、窗口和网络请求。**Python** OCR 进程通过标准输入输出与应用通信。
 
-```powershell
-.\scripts\build.ps1
-```
+在项目根目录运行 `.\scripts\build.ps1` 生成带 OCR 的 NSIS 安装包，产物位于 `src-tauri/target/release/bundle/nsis/`。
 
-构建脚本校验并准备固定版本的 OCR 权重，将 OCR 进程和 Python 运行库打包，然后生成 `src-tauri/target/release/bundle/nsis/` 里的 Windows x64 安装程序。安装后，本地工具和 OCR 可以离线运行，无需单独安装 Python。
+<details>
+<summary>维护者发行流程</summary>
 
-UI 使用 Tauri 2、Vue 3 和 TypeScript。Rust 负责全局快捷键、剪贴板、窗口和翻译请求。主面板常驻，贴图和截图窗口按需创建并在关闭后销毁。OCR 通过标准输入输出与 Python 进程通信，使用 RapidOCR 3.10.0、ONNX Runtime CPU 和 PP-OCRv6 Tiny 的检测及识别权重。
+同步 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本号，由 Cargo 更新 `src-tauri/Cargo.lock`。使用与应用内公钥匹配的签名私钥，设置 `TAURI_SIGNING_PRIVATE_KEY` 或 `TAURI_SIGNING_PRIVATE_KEY_PATH`。受口令保护的私钥还需要 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。本机也可使用 `%LOCALAPPDATA%\mygui-release-signing` 中已有的 Windows 保护凭据。
 
-## 版本更新
+运行 `.\scripts\release.ps1`，将 `src-tauri/target/github-release/v<版本号>/` 中的 `mygui-windows-x64-setup.exe` 和 `mygui-windows-x64-setup.exe.sig` 上传到标签为 `v<版本号>` 的正式 Release，并设为最新版本。后续发行须继续使用同一签名密钥。
 
-在「设置 → 版本更新」查看当前版本并检查公开的 GitHub Releases，无需登录或配置令牌。发现更新后，点击「下载并安装」即可验证签名并启动安装。应用只安装比当前版本更新的正式 Windows x64 版本。
+</details>
 
-发布新版本前同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本号，并由 Cargo 更新 `src-tauri/Cargo.lock`。使用与应用内公钥匹配的签名私钥。脚本可读取 `TAURI_SIGNING_PRIVATE_KEY` 或 `TAURI_SIGNING_PRIVATE_KEY_PATH`，受口令保护的私钥还需设置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。当前构建机也可使用 `%LOCALAPPDATA%\mygui-release-signing` 下由当前 Windows 用户保护的签名凭据。后续发行需要保留同一签名密钥。
+## 参与项目
 
-```powershell
-.\scripts\release.ps1
-```
+欢迎提交复现步骤清晰的反馈和改进提案。如果随手台帮你少切了几个窗口，欢迎在 GitHub 给项目点一颗 Star。 [反馈与建议](https://github.com/gavin2014/mygui/issues) · [打开 GitHub 仓库](https://github.com/gavin2014/mygui)
 
-从 `src-tauri/target/github-release/v<版本号>/` 取出 `mygui-windows-x64-setup.exe` 和 `mygui-windows-x64-setup.exe.sig`，一起上传到同仓库的正式 GitHub Release。使用 `v<版本号>` 标签并将该 Release 设为最新版本。签名与版本号绑定。打包脚本只生成本地资产，发布流程可用 GitHub 网页或已授权的 `gh release create` 完成。
-
+项目源码采用 [MIT 协议](LICENSE)。第三方依赖和 OCR 模型遵循各自的许可证。
