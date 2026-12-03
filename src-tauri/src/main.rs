@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod capture;
+mod launcher;
 mod ocr;
 mod pin;
 mod settings;
@@ -112,6 +113,7 @@ fn main() {
         .manage(pin::PinState::default())
         .manage(capture::CaptureState::default())
         .manage(ocr::OcrState::default())
+        .manage(launcher::LauncherState::default())
         .manage(updates::UpdateState::default())
         .setup(|app| {
             let state =
@@ -169,6 +171,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             hide_panel,
             resize_panel,
+            launcher::find_applications,
+            launcher::application_icons,
+            launcher::open_application,
+            launcher::reveal_location,
             capture::begin_capture,
             capture::capture_info,
             capture::capture_preview,

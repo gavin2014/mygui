@@ -12,7 +12,7 @@ const filePicker = ref<HTMLInputElement>();
 const image = ref<File>();
 const imageUrl = ref('');
 const result = ref('');
-const resultTool = ref<Tool>();
+const resultTool = ref<Action>();
 const status = ref('');
 const problem = ref('');
 const running = ref(false);
@@ -54,12 +54,90 @@ async function startCapture() {
   catch (error) { problem.value = messageOf(error); }
 }
 
-const suggestions = computed(() => {
+type AppMatch = { name: string; target: string; exact: boolean };
+type DesktopAction = Omit<Tool, 'id'> & { id: 'open-app' | 'reveal-path'; target: string; icon?: string };
+type Action = Tool | DesktopAction;
+const appMatches = ref<AppMatch[]>([]);
+const appIcons = ref(new Map<string, string>());
+let loadAppMatches: (() => Promise<void>) | undefined;
+let submitGeneration = 0;
+const explorerNames = new Set(['资源管理器', '文件资源管理器', 'explorer', 'explorer.exe', 'file explorer']);
+const isExplorerName = (text: string) => explorerNames.has(text.toLowerCase());
+const isExplicitPath = (text: string) => /^(?:[a-z]:(?:[\\/]|$)|file:\/|%[\w()]+%(?:[\\/]|$)|~(?:[\\/]|$)|\.{1,2}[\\/]|[\\/])/i.test(text);
+const isPath = (text: string) => text.length <= 4096 && !/[<>"|\u0000-\u001f]/.test(text)
+  && (isExplicitPath(text) || (!text.includes(':') && /[\\/]/.test(text)));
+const isFileName = (text: string) => text.length > 0 && text.length <= 260
+  && text !== '.' && text !== '..' && !/[<>:"\\|?*/\u0000-\u001f]/.test(text);
+const hasFileExtension = (text: string) => /\.(?=[\p{L}\d_-]*\p{L})[\p{L}\d_-]{1,16}$/u.test(text);
+const desktopText = computed(() => input.value.trim().replace(/^(['"])(.*)\1$/, '$2'));
+
+function appAction(app: AppMatch): DesktopAction {
+  return {
+    id: 'open-app', target: app.target, title: `打开 ${app.name}`, detail: '启动应用', glyph: '↗',
+    icon: appIcons.value.get(app.target),
+  };
+}
+
+function actionKey(action: Action) {
+  return 'target' in action ? `${action.id}:${action.target}` : action.id;
+}
+
+const suggestions = computed<Action[]>(() => {
   const matching = recommend(input.value, Boolean(image.value));
-  if (image.value || !allTools.value) return matching;
-  const extra = Object.values(tools).filter((tool) => tool.id !== 'ocr' && !matching.includes(tool));
-  return [...matching, ...extra];
+  if (image.value) return matching;
+  const text = desktopText.value;
+  const explorer = !text || isExplorerName(text);
+  const location: DesktopAction = explorer
+    ? { id: 'reveal-path', target: '', title: '打开资源管理器', detail: '此电脑', glyph: '▱' }
+    : {
+      id: 'reveal-path', target: text, title: '在资源管理器中定位', glyph: '▱',
+      detail: isPath(text) ? '打开文件夹或选中文件' : '按名称查找文件和文件夹',
+    };
+  const pathMatch = explorer || isPath(text) || (isFileName(text) && hasFileExtension(text));
+  const exactApps = appMatches.value.filter((app) => app.exact).map(appAction);
+  const otherApps = appMatches.value.filter((app) => !app.exact).map(appAction);
+  const local = matching.filter((tool) => tool.id !== 'translate');
+  const extra = allTools.value ? Object.values(tools).filter((tool) => tool.id !== 'ocr' && !matching.includes(tool)) : [];
+  const prioritizedPath = pathMatch && (explorer || isExplicitPath(text) || local.length === 0);
+  const actions: Action[] = [
+    ...exactApps, ...local, ...otherApps, ...matching.filter((tool) => tool.id === 'translate'),
+  ];
+  if (pathMatch || isFileName(text)) {
+    const firstApp = actions.findIndex((action) => action.id === 'open-app');
+    const index = prioritizedPath && exactApps.length === 0 ? 0 : firstApp < 0 ? actions.length : firstApp + 1;
+    actions.splice(index, 0, location);
+  }
+  return [...actions, ...extra];
 });
+
+watch([desktopText, image, showSettings], ([text, currentImage, panelSettings], _, onCleanup) => {
+  appMatches.value = [];
+  appIcons.value.clear();
+  if (currentImage || panelSettings || !isFileName(text) || text.length > 120 || isExplorerName(text)) return;
+  let stale = false;
+  let pending: Promise<void> | undefined;
+  function load() {
+    clearTimeout(timer);
+    return pending ??= invoke<AppMatch[]>('find_applications', { text }).then((matches) => {
+      if (stale || !matches.length) return;
+      const previous = selected.value > 0 ? suggestions.value[selected.value] : undefined;
+      appMatches.value = matches;
+      if (previous) selected.value = Math.max(0, suggestions.value.findIndex((action) => actionKey(action) === actionKey(previous)));
+      void invoke<[string, string][]>('application_icons', { targets: matches.map((app) => app.target) })
+        .then((icons) => { if (!stale) appIcons.value = new Map(icons); })
+        .catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (loadAppMatches === load) loadAppMatches = undefined;
+    });
+  }
+  const timer = setTimeout(load, 140);
+  loadAppMatches = load;
+  onCleanup(() => {
+    stale = true;
+    clearTimeout(timer);
+    if (loadAppMatches === load) loadAppMatches = undefined;
+  });
+}, { flush: 'sync' });
 
 watch([input, image], () => {
   ++revision;
@@ -111,11 +189,11 @@ function moveSelection(direction: number) {
   nextTick(() => document.querySelector('.action.is-selected')?.scrollIntoView({ block: 'nearest' }));
 }
 
-async function run(tool?: Tool, submittedAes = false) {
+async function run(tool?: Action, submittedAes = false) {
   if (!tool || running.value) return;
   status.value = '';
   problem.value = '';
-  if (tool.id !== 'ocr' && !input.value.trim()) {
+  if (tool.id !== 'ocr' && tool.id !== 'reveal-path' && !input.value.trim()) {
     problem.value = '请输入要处理的文本。';
     focusInput();
     return;
@@ -134,7 +212,12 @@ async function run(tool?: Tool, submittedAes = false) {
   try {
     let output: string;
     let detail = '';
-    if (tool.id === 'ocr') {
+    if (tool.id === 'open-app' || tool.id === 'reveal-path') {
+      if (tool.id === 'open-app') await invoke('open_application', { target: tool.target });
+      else await invoke('reveal_location', { text: tool.target });
+      if (revision === current) await invoke('hide_panel');
+      return;
+    } else if (tool.id === 'ocr') {
       if (!file) throw new Error('先粘贴一张图片。');
       const recognized = await invoke<OcrResult>('run_ocr', await file.arrayBuffer());
       output = recognized.text;
@@ -197,10 +280,23 @@ function back() {
   focusInput();
 }
 
+async function submitSelection() {
+  const generation = ++submitGeneration;
+  const current = revision;
+  const first = suggestions.value[0]?.id;
+  if (selected.value === 0 && (first === 'translate' || first === 'reveal-path') && loadAppMatches) {
+    await loadAppMatches();
+  }
+  if (generation === submitGeneration && current === revision && !showSettings.value) {
+    await run(suggestions.value[selected.value]);
+  }
+}
+
 function keydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape') {
     event.preventDefault();
+    ++submitGeneration;
     if (showSettings.value) back();
     else if (aes.value) { aes.value = false; aesKey.value = ''; aesIv.value = ''; focusInput(); }
     else invoke('hide_panel');
@@ -208,7 +304,7 @@ function keydown(event: KeyboardEvent) {
   }
   if (showSettings.value || aes.value || (event.target !== source.value && (event.target as HTMLElement) !== document.body)) return;
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    if (suggestions.value.length) { event.preventDefault(); run(suggestions.value[selected.value]); }
+    if (suggestions.value.length) { event.preventDefault(); void submitSelection(); }
   }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.shiftKey && !event.ctrlKey && !event.metaKey
     && (event.altKey || !input.value.includes('\n'))) {
@@ -250,7 +346,7 @@ onUnmounted(() => {
             <button class="icon-button clear-input" title="移除图片" aria-label="移除图片" @click="setImage(); focusInput()">×</button>
           </template>
           <textarea ref="source" v-model="input" class="source" :class="{ 'image-key-target': image }" :aria-label="image ? '图片操作快捷键' : '输入内容'"
-            placeholder="输入文字、JSON、时间戳，或粘贴图片…" :readonly="Boolean(image)" rows="1" spellcheck="false" />
+            placeholder="输入文本、应用名、文件路径，或粘贴图片…" :readonly="Boolean(image)" rows="1" spellcheck="false" />
           <div v-if="!image" class="composer-tools">
             <button v-if="input" class="icon-button" title="清空输入" aria-label="清空输入" @click="input = ''; focusInput()">×</button>
             <button class="icon-button" title="选择图片" aria-label="选择图片" @click="filePicker?.click()">▧</button>
@@ -262,9 +358,12 @@ onUnmounted(() => {
         </div>
 
         <div v-if="suggestions.length" class="action-list" aria-label="可用操作">
-          <button v-for="(tool, index) in suggestions" :key="tool.id" class="action" :class="{ 'is-selected': selected === index }"
+          <button v-for="(tool, index) in suggestions" :key="actionKey(tool)" class="action" :class="{ 'is-selected': selected === index }"
             :disabled="running" @click="selected = index; run(tool)">
-            <span class="action-icon" aria-hidden="true">{{ tool.glyph }}</span>
+            <span class="action-icon" aria-hidden="true">
+              <img v-if="'icon' in tool && tool.icon" :src="tool.icon" alt="" width="24" height="24">
+              <template v-else>{{ tool.glyph }}</template>
+            </span>
             <span class="action-label"><strong>{{ tool.title }}</strong><small>{{ tool.detail }}</small></span>
             <kbd v-if="selected === index">↵</kbd>
           </button>

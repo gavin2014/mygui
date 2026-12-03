@@ -38,13 +38,14 @@ button, h1, h2, p { margin: 0; }
 .section-heading h1, .section-heading h2 { font-size: 14px; font-weight: 650; }
 .text-button { padding: 4px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--accent); font-size: 12px; }
 .text-button:hover { background: #203a35; }
-.action-list { margin-top: 7px; display: grid; gap: 5px; max-height: 150px; overflow-y: auto; scrollbar-color: #384c5f transparent; }
+.action-list { margin-top: 7px; display: grid; gap: 5px; max-height: 310px; overflow-y: auto; scrollbar-color: #384c5f transparent; }
 .action { width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 11px; border: 1px solid transparent; border-radius: 8px; min-height: 47px; background: rgb(20 29 39 / 70%); color: inherit; text-align: left; padding: 5px 9px; }
 .action:hover, .action.is-selected { border-color: #426e63; background: rgb(27 48 45 / 80%); }
 .action-icon { min-width: 34px; height: 32px; display: grid; place-items: center; border-radius: 6px; background: #223343; color: var(--accent); font: 600 14px var(--mono); }
 .action.is-selected .action-icon { background: #26493f; }
-.action-label { display: grid; gap: 2px; }
-.action strong { font-weight: 650; }
+.action-icon img { object-fit: contain; }
+.action-label { display: grid; gap: 2px; min-width: 0; }
+.action strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action small { font-size: 11px; color: #abcdc1; }
 .feedback { margin-top: 10px; color: var(--muted); white-space: pre-wrap; font-size: 12px; }
 .error { color: var(--error); }
