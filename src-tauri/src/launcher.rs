@@ -1,10 +1,13 @@
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsStr,
     os::windows::ffi::OsStrExt,
-    path::Path,
-    sync::Mutex,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
@@ -16,6 +19,7 @@ use windows::{
     },
 };
 
+mod catalog;
 mod icons;
 mod location;
 mod matching;
@@ -72,6 +76,36 @@ struct Application {
     name: String,
     names: matching::ApplicationNames,
     target: String,
+    executable: Option<String>,
+    identity: String,
+}
+
+impl Application {
+    fn new(name: &str, target: String, executable: Option<String>, identity: String) -> Self {
+        let aliases = executable
+            .as_deref()
+            .and_then(|path| Path::new(path).file_stem())
+            .and_then(OsStr::to_str);
+        let mut names = matching::ApplicationNames::new(name, &target);
+        if let Some(alias) = aliases {
+            names.add_alias(alias);
+        }
+        Self {
+            name: name.to_owned(),
+            names,
+            target,
+            executable,
+            identity,
+        }
+    }
+
+    fn shell_path(&self) -> String {
+        if Path::new(&self.target).is_absolute() {
+            self.target.clone()
+        } else {
+            format!("shell:AppsFolder\\{}", self.target)
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -85,7 +119,18 @@ pub struct AppMatch {
 pub struct LauncherState {
     applications: Mutex<Option<(Instant, Vec<Application>)>>,
     icons: Mutex<HashMap<String, Option<String>>>,
+    refresh: AtomicBool,
+    history: Mutex<HashMap<String, u64>>,
+    history_path: Option<PathBuf>,
 }
+
+pub(crate) fn refresh_on_show(app: &AppHandle) {
+    if let Some(state) = app.try_state::<LauncherState>() {
+        state.refresh.store(true, Ordering::Relaxed);
+    }
+}
+
+pub(crate) use catalog::track_foreground;
 
 fn read_applications() -> windows::core::Result<Vec<Application>> {
     let _apartment = Apartment::enter()?;
@@ -105,11 +150,8 @@ fn read_applications() -> windows::core::Result<Vec<Application>> {
                 continue;
             };
             if !name.is_empty() && !target.is_empty() {
-                applications.push(Application {
-                    names: matching::ApplicationNames::new(&name, &target),
-                    name,
-                    target,
-                });
+                let identity = target.to_lowercase();
+                applications.push(Application::new(&name, target, None, identity));
             }
         }
         Ok(applications)
@@ -117,22 +159,47 @@ fn read_applications() -> windows::core::Result<Vec<Application>> {
 }
 
 impl LauncherState {
-    fn has_app(&self, target: &str) -> bool {
-        self.applications.lock().is_ok_and(|cache| {
-            cache
-                .as_ref()
-                .is_some_and(|(_, apps)| apps.iter().any(|entry| entry.target == target))
-        })
+    pub fn load(app: &AppHandle) -> Self {
+        let history_path = app
+            .path()
+            .app_config_dir()
+            .ok()
+            .map(|dir| dir.join("application-history.json"));
+        let history = history_path
+            .as_deref()
+            .map(catalog::read_history)
+            .unwrap_or_default();
+        Self {
+            history: Mutex::new(history),
+            history_path,
+            ..Default::default()
+        }
     }
 
+    fn app_target(&self, target: &str) -> Option<(String, String)> {
+        let cache = self.applications.lock().ok()?;
+        let app = cache
+            .as_ref()?
+            .1
+            .iter()
+            .find(|entry| entry.target == target)?;
+        Some((app.shell_path(), app.identity.clone()))
+    }
+
+    fn record_launch(&self, identity: String) {
+        if let Ok(mut history) = self.history.lock() {
+            history.insert(identity, catalog::now());
+            if let Some(path) = &self.history_path {
+                let _ = catalog::write_history(path, &mut history);
+            }
+        }
+    }
     fn app_icon(&self, target: &str) -> Option<String> {
         if let Some(cached) = self.icons.lock().ok()?.get(target) {
             return cached.clone();
         }
-        if !self.has_app(target) {
-            return None;
-        }
-        let icon = icons::read(target);
+        let (path, _) = self.app_target(target)?;
+        let icon = icons::read(&path);
         let mut cache = self.icons.lock().ok()?;
         if cache.len() >= 128 {
             cache.clear();
@@ -145,35 +212,120 @@ impl LauncherState {
         let Ok(mut cache) = self.applications.lock() else {
             return Vec::new();
         };
-        if cache
-            .as_ref()
-            .is_none_or(|(time, _)| time.elapsed() > Duration::from_secs(120))
+        let refresh = self.refresh.swap(false, Ordering::Relaxed);
+        if refresh
+            || cache
+                .as_ref()
+                .is_none_or(|(time, _)| time.elapsed() > Duration::from_secs(10))
         {
-            if let Ok(entries) = read_applications() {
-                *cache = Some((Instant::now(), entries));
+            let mut apps = read_applications().unwrap_or_default();
+            let mut by_label: HashMap<_, _> = apps
+                .iter()
+                .enumerate()
+                .map(|(i, app)| (app.name.to_lowercase(), i))
+                .collect();
+            for shortcut in catalog::shortcut_apps() {
+                let name = shortcut.name.to_lowercase();
+                if let Some(&index) = by_label.get(&name) {
+                    let app = &mut apps[index];
+                    if app.executable.is_none() && shortcut.executable.is_some() {
+                        *app = Application::new(
+                            &app.name,
+                            app.target.clone(),
+                            shortcut.executable.clone(),
+                            shortcut.identity.clone(),
+                        );
+                        continue;
+                    }
+                    if app.identity == shortcut.identity {
+                        continue;
+                    }
+                } else {
+                    by_label.insert(name, apps.len());
+                }
+                apps.push(shortcut);
             }
+            let running = catalog::running_apps();
+            let known: HashSet<_> = apps.iter().map(|app| app.identity.clone()).collect();
+            apps.extend(
+                running
+                    .into_iter()
+                    .filter(|app| !known.contains(&app.identity)),
+            );
+            *cache = Some((Instant::now(), apps));
         }
         let Some((_, apps)) = cache.as_ref() else {
             return Vec::new();
         };
+        let recent = catalog::foreground_times();
+        let history = self.history.lock().ok();
         let query = matching::AppQuery::new(query);
         let mut matching: Vec<_> = apps
             .iter()
-            .filter_map(|entry| entry.names.rank(&query).map(|rank| (rank, entry)))
+            .filter_map(|app| {
+                let rank = app.names.rank(&query)?;
+                let used = history
+                    .as_ref()
+                    .and_then(|items| items.get(&app.identity))
+                    .copied()
+                    .unwrap_or(0);
+                let focused = app
+                    .executable
+                    .as_ref()
+                    .and_then(|exe| recent.get(&exe.to_lowercase()))
+                    .copied()
+                    .unwrap_or(0);
+                Some((rank, used.max(focused), app))
+            })
             .collect();
-        matching.sort_unstable_by_key(|(rank, entry)| {
-            (*rank, entry.name.len(), &entry.name, &entry.target)
+        matching.sort_unstable_by_key(|(rank, recent, app)| {
+            (
+                std::cmp::Reverse(*recent),
+                *rank,
+                app.name.len(),
+                &app.name,
+                &app.target,
+            )
         });
-        matching.dedup_by(|(_, left), (_, right)| left.target == right.target);
+        let mut seen = HashSet::new();
         matching
             .into_iter()
+            .filter(|(_, _, app)| seen.insert(&app.identity))
             .take(6)
-            .map(|(rank, entry)| AppMatch {
-                name: entry.name.clone(),
-                target: entry.target.clone(),
+            .map(|(rank, _, app)| AppMatch {
+                name: app.name.clone(),
+                target: app.target.clone(),
                 exact: rank <= 1,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_recent_applications_first_and_deduplicates_shortcuts() {
+        let apps = [
+            ("Example", "Example.App", "example"),
+            ("Example Editor", "Example.Editor", "editor"),
+            ("Example Editor", "Example.Editor.Duplicate", "editor"),
+            ("Other", "Example.Other", "other"),
+        ]
+        .into_iter()
+        .map(|(name, target, identity)| {
+            Application::new(name, target.to_owned(), None, identity.to_owned())
+        })
+        .collect();
+        let state = LauncherState {
+            applications: Mutex::new(Some((Instant::now(), apps))),
+            history: Mutex::new(HashMap::from([("editor".into(), 10), ("other".into(), 20)])),
+            ..Default::default()
+        };
+        let results = state.find_apps("Example");
+        let names: Vec<_> = results.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["Example Editor", "Example"]);
     }
 }
 
@@ -216,12 +368,14 @@ pub async fn find_applications(app: AppHandle, text: String) -> Result<Vec<AppMa
 #[tauri::command]
 pub async fn open_application(app: AppHandle, target: String) -> Result<(), String> {
     spawn_blocking(move || {
-        if !app.state::<LauncherState>().has_app(&target) {
-            return Err("应用列表已变化，请重新搜索。".into());
-        }
+        let state = app.state::<LauncherState>();
+        let (path, identity) = state
+            .app_target(&target)
+            .ok_or("应用列表已变化，请重新搜索。")?;
         let _apartment = Apartment::enter().map_err(|_| "无法初始化 Windows Shell。")?;
-        let path = format!("shell:AppsFolder\\{target}");
-        open_shell_item(OsStr::new(&path), false).map_err(|_| "无法打开该应用。".into())
+        open_shell_item(OsStr::new(&path), false).map_err(|_| "无法打开该应用。")?;
+        state.record_launch(identity);
+        Ok(())
     })
     .await
     .map_err(|_| "无法打开该应用。".to_owned())?

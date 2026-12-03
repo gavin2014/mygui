@@ -33,6 +33,7 @@ fn tool_window(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
 
 fn show_panel(app: &AppHandle) {
     capture::clear_capture(app, None);
+    launcher::refresh_on_show(app);
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -113,12 +114,13 @@ fn main() {
         .manage(pin::PinState::default())
         .manage(capture::CaptureState::default())
         .manage(ocr::OcrState::default())
-        .manage(launcher::LauncherState::default())
         .manage(updates::UpdateState::default())
         .setup(|app| {
             let state =
                 settings::SettingsState::load(app.handle()).map_err(std::io::Error::other)?;
             app.manage(state);
+            app.manage(launcher::LauncherState::load(app.handle()));
+            launcher::track_foreground();
             // The panel reads settings when its WebView loads.
             tool_window(app.handle(), "main")?;
             let menu = MenuBuilder::new(app)

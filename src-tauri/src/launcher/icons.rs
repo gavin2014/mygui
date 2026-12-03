@@ -17,9 +17,8 @@ use super::wide;
 
 const ICON_SIZE: i32 = 32;
 
-pub(super) fn read(target: &str) -> Option<String> {
-    let path = format!("shell:AppsFolder\\{target}");
-    let path = wide(OsStr::new(&path));
+pub(super) fn read(path: &str) -> Option<String> {
+    let path = wide(OsStr::new(path));
     let factory: IShellItemImageFactory =
         unsafe { SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None).ok()? };
     let bitmap = unsafe {

@@ -41,7 +41,7 @@ fn default_distribution() -> Option<String> {
         .filter(|name| !name.is_empty() && !name.contains(['/', '\\', ':', '?']))
 }
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub(super) fn known_folder(id: &GUID) -> Option<PathBuf> {
     let path = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) }.ok()?;
     let folder = shell_string(path);
     (!folder.is_empty()).then(|| PathBuf::from(folder))

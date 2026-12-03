@@ -31,6 +31,13 @@ pub(super) struct ApplicationNames {
 }
 
 impl ApplicationNames {
+    pub(super) fn add_alias(&mut self, name: &str) {
+        let alias = AppQuery::new(name).compact;
+        if !alias.is_empty() && !self.aliases.contains(&alias) {
+            self.aliases.push(alias);
+        }
+    }
+
     pub(super) fn new(name: &str, target: &str) -> Self {
         let AppQuery { label, compact } = AppQuery::new(name);
         let initials = words(&label)

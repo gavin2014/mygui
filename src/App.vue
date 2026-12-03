@@ -58,6 +58,7 @@ type AppMatch = { name: string; target: string; exact: boolean };
 type DesktopAction = Omit<Tool, 'id'> & { id: 'open-app' | 'reveal-path'; target: string; icon?: string };
 type Action = Tool | DesktopAction;
 const appMatches = ref<AppMatch[]>([]);
+const panelGeneration = ref(0);
 const appIcons = ref(new Map<string, string>());
 let loadAppMatches: (() => Promise<void>) | undefined;
 let submitGeneration = 0;
@@ -94,23 +95,25 @@ const suggestions = computed<Action[]>(() => {
       detail: isPath(text) ? '打开文件夹或选中文件' : '按名称查找文件和文件夹',
     };
   const pathMatch = explorer || isPath(text) || (isFileName(text) && hasFileExtension(text));
-  const exactApps = appMatches.value.filter((app) => app.exact).map(appAction);
-  const otherApps = appMatches.value.filter((app) => !app.exact).map(appAction);
+  const apps = appMatches.value.map(appAction);
+  const hasExactApp = appMatches.value.some((app) => app.exact);
   const local = matching.filter((tool) => tool.id !== 'translate');
   const extra = allTools.value ? Object.values(tools).filter((tool) => tool.id !== 'ocr' && !matching.includes(tool)) : [];
   const prioritizedPath = pathMatch && (explorer || isExplicitPath(text) || local.length === 0);
   const actions: Action[] = [
-    ...exactApps, ...local, ...otherApps, ...matching.filter((tool) => tool.id === 'translate'),
+    ...(hasExactApp ? [...apps, ...local] : [...local, ...apps]),
+    ...matching.filter((tool) => tool.id === 'translate'),
   ];
   if (pathMatch || isFileName(text)) {
     const firstApp = actions.findIndex((action) => action.id === 'open-app');
-    const index = prioritizedPath && exactApps.length === 0 ? 0 : firstApp < 0 ? actions.length : firstApp + 1;
+    const index = prioritizedPath && !hasExactApp ? 0 : firstApp < 0 ? actions.length : firstApp + 1;
     actions.splice(index, 0, location);
   }
   return [...actions, ...extra];
 });
 
-watch([desktopText, image, showSettings], ([text, currentImage, panelSettings], _, onCleanup) => {
+watch([desktopText, image, showSettings, panelGeneration], ([text, currentImage, panelSettings], previous, onCleanup) => {
+  if (panelGeneration.value !== previous[3]) selected.value = 0;
   appMatches.value = [];
   appIcons.value.clear();
   if (currentImage || panelSettings || !isFileName(text) || text.length > 120 || isExplorerName(text)) return;
@@ -319,7 +322,7 @@ onMounted(async () => {
   window.addEventListener('focus', focusInput);
   focusInput();
   try {
-    listeners.push(await listen('panel-shown', () => { focusInput(); fitWindow(true); }));
+    listeners.push(await listen('panel-shown', () => { ++panelGeneration.value; focusInput(); fitWindow(true); }));
     listeners.push(await listen<string>('capture-error', ({ payload }) => { problem.value = payload; }));
     listeners.push(await listen<string>('pin-error', ({ payload }) => { problem.value = payload; }));
     updateSettings(await invoke<SettingsSnapshot>('get_settings'));
