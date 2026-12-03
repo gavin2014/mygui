@@ -1,13 +1,15 @@
 use crate::settings::{Preferences, SettingsState};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{sync::OnceLock, time::Duration};
 use tauri::State;
 
 const AUTOMATIC: &str = "自动（中英互译）";
 const FREE_URL: &str = "https://api.mymemory.translated.net/get";
 const MAX_SEGMENT_BYTES: usize = 500;
 const MAX_FREE_BYTES: usize = 5000;
+static FREE_CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+static CUSTOM_CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -92,8 +94,12 @@ fn split_segment(text: &str) -> (&str, &str) {
     text.split_at(limit)
 }
 
-async fn free_translate(client: &Client, text: &str, target: &str) -> Result<String, String> {
-    let (from, to) = free_languages(text, target);
+async fn free_translate(
+    client: &Client,
+    settings: &Preferences,
+    text: &str,
+) -> Result<String, String> {
+    let (from, to) = free_languages(text, &settings.translation_target);
     if from == to {
         return Ok(text.to_owned());
     }
@@ -101,6 +107,7 @@ async fn free_translate(client: &Client, text: &str, target: &str) -> Result<Str
         return Err("免费翻译每次支持约 5000 字节，请分段翻译或切换自定义服务。".into());
     }
     let pair = format!("{from}|{to}");
+    let email = settings.my_memory_email.trim();
     let mut remaining = text;
     let mut output = String::new();
     while !remaining.is_empty() {
@@ -112,9 +119,14 @@ async fn free_translate(client: &Client, text: &str, target: &str) -> Result<Str
             continue;
         }
         let request = || {
-            client
+            let request = client
                 .get(FREE_URL)
-                .query(&[("q", core), ("langpair", &pair)])
+                .query(&[("q", core), ("langpair", &pair)]);
+            if email.is_empty() {
+                request
+            } else {
+                request.query(&[("de", email)])
+            }
         };
         let response = match request().send().await {
             Err(error) if error.is_connect() || error.is_timeout() => request().send().await,
@@ -219,20 +231,25 @@ pub async fn translate(
     api_key: String,
 ) -> Result<String, String> {
     let settings = state.preferences()?;
-    let timeout = match settings.provider() {
-        TranslationProvider::Free => 8,
-        TranslationProvider::Custom => 35,
+    let (pool, timeout) = match settings.provider() {
+        TranslationProvider::Free => (&FREE_CLIENT, 8),
+        TranslationProvider::Custom => (&CUSTOM_CLIENT, 35),
     };
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(timeout))
-        .build()
-        .map_err(|_| "无法初始化翻译服务。")?;
+    let client = pool
+        .get_or_init(|| {
+            Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(timeout))
+                .pool_idle_timeout(Duration::from_secs(30))
+                .pool_max_idle_per_host(1)
+                .build()
+                .map_err(|_| "无法初始化翻译服务。".into())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
     match settings.provider() {
-        TranslationProvider::Free => {
-            free_translate(&client, &text, &settings.translation_target).await
-        }
-        TranslationProvider::Custom => custom_translate(&client, &settings, &text, &api_key).await,
+        TranslationProvider::Free => free_translate(client, &settings, &text).await,
+        TranslationProvider::Custom => custom_translate(client, &settings, &text, &api_key).await,
     }
 }

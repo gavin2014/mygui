@@ -25,18 +25,28 @@ const aesKey = ref('');
 const aesIv = ref('');
 const settings = ref<Preferences>({
   panelShortcut: 'Alt+X', pinShortcut: 'F3', captureShortcut: 'Ctrl+Shift+A',
-  translationProvider: 'free', translationUrl: '', translationModel: '', translationTarget: '自动（中英互译）',
+  translationProvider: 'free', myMemoryEmail: '', translationUrl: '', translationModel: '', translationTarget: '自动（中英互译）',
 });
 const shortcutError = ref('');
 const listeners: UnlistenFn[] = [];
 let revision = 0;
 const content = ref<HTMLElement>();
 let observer: ResizeObserver | undefined;
+let requestedHeight = 0;
+let resizeFrame = 0;
 
-function fitWindow() {
+function fitWindow(force = false) {
   if (!content.value) return;
-  const height = Math.ceil(content.value.getBoundingClientRect().height) + 2;
-  void invoke('resize_panel', { height }).catch(() => {});
+  if (force) requestedHeight = 0;
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    if (!content.value) return;
+    const height = Math.ceil(content.value.getBoundingClientRect().height) + 2;
+    if (height === requestedHeight) return;
+    requestedHeight = height;
+    void invoke('resize_panel', { height }).catch(() => { requestedHeight = 0; });
+  });
 }
 
 async function startCapture() {
@@ -208,12 +218,12 @@ function keydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', keydown);
-  observer = new ResizeObserver(fitWindow);
+  observer = new ResizeObserver(() => fitWindow());
   if (content.value) observer.observe(content.value);
   window.addEventListener('focus', focusInput);
   focusInput();
   try {
-    listeners.push(await listen('panel-shown', () => { focusInput(); fitWindow(); }));
+    listeners.push(await listen('panel-shown', () => { focusInput(); fitWindow(true); }));
     listeners.push(await listen<string>('capture-error', ({ payload }) => { problem.value = payload; }));
     listeners.push(await listen<string>('pin-error', ({ payload }) => { problem.value = payload; }));
     updateSettings(await invoke<SettingsSnapshot>('get_settings'));
@@ -221,6 +231,7 @@ onMounted(async () => {
 });
 onUnmounted(() => {
   observer?.disconnect();
+  cancelAnimationFrame(resizeFrame);
   listeners.forEach((stop) => stop());
   window.removeEventListener('keydown', keydown);
   window.removeEventListener('focus', focusInput);

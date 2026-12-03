@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ElButton } from 'element-plus';
-import 'element-plus/es/components/button/style/css';
 import { invoke } from '@tauri-apps/api/core';
 import { messageOf, type Preferences, type SettingsSnapshot } from './types';
+import UpdatePreferences from './UpdatePreferences.vue';
 
 const props = defineProps<{ settings: Preferences; apiKey: string }>();
 const emit = defineEmits<{ saved: [snapshot: SettingsSnapshot, key: string]; back: [] }>();
@@ -74,7 +73,13 @@ async function save() {
             </select>
           </label>
         </div>
-        <p v-if="draft.translationProvider === 'free'" class="setting-note">识别中文、英文、日文和韩文。执行翻译时会将文本发送给 MyMemory，免费服务有每日额度。</p>
+        <template v-if="draft.translationProvider === 'free'">
+          <label>
+            <span>MyMemory 联系邮箱（可选）</span>
+            <input v-model="draft.myMemoryEmail" type="email" autocomplete="email" spellcheck="false" placeholder="填写能收信的邮箱" aria-describedby="mymemory-email-note">
+          </label>
+          <p id="mymemory-email-note" class="setting-note">识别中文、英文、日文和韩文。翻译时将文本和填写的邮箱发送给 MyMemory。留空每天 5,000 字符，填写有效邮箱后每天 50,000 字符。</p>
+        </template>
         <template v-else>
           <label>
             <span>OpenAI 兼容 API 地址</span>
@@ -93,8 +98,9 @@ async function save() {
         </template>
       </div>
       <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
-      <el-button type="primary" native-type="submit" :loading="saving">保存设置</el-button>
+      <button class="primary-button" type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
     </form>
+    <UpdatePreferences />
   </section>
 </template>
 

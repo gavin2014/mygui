@@ -5,11 +5,12 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{ipc, path::BaseDirectory, AppHandle, Manager, State};
 
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct OcrResult {
@@ -32,6 +33,7 @@ struct Worker {
     child: Child,
     input: ChildStdin,
     replies: mpsc::Receiver<String>,
+    last_used: Instant,
 }
 
 impl Worker {
@@ -64,6 +66,7 @@ impl Worker {
             child,
             input,
             replies,
+            last_used: Instant::now(),
         })
     }
 
@@ -91,6 +94,26 @@ impl Drop for Worker {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+fn reap_idle_worker(worker: &Arc<Mutex<Option<Worker>>>, pid: u32) {
+    let worker = Arc::downgrade(worker);
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_secs(5));
+        let Some(worker) = worker.upgrade() else {
+            break;
+        };
+        let Ok(mut slot) = worker.try_lock() else {
+            continue;
+        };
+        let Some(active) = slot.as_ref().filter(|active| active.child.id() == pid) else {
+            break;
+        };
+        if active.last_used.elapsed() >= IDLE_TIMEOUT {
+            *slot = None;
+            break;
+        }
+    });
 }
 
 fn worker_command(app: &AppHandle) -> Result<(Command, PathBuf), String> {
@@ -132,9 +155,14 @@ pub async fn run_ocr(
     tauri::async_runtime::spawn_blocking(move || {
         let mut slot = worker.lock().map_err(|_| "无法访问 OCR 进程。")?;
         if slot.is_none() {
-            *slot = Some(Worker::launch(&app)?);
+            let active = Worker::launch(&app)?;
+            reap_idle_worker(&worker, active.child.id());
+            *slot = Some(active);
         }
-        match slot.as_mut().unwrap().recognize(&bytes) {
+        let active = slot.as_mut().unwrap();
+        let reply = active.recognize(&bytes);
+        active.last_used = Instant::now();
+        match reply {
             Ok(Reply::Success(result)) => Ok(result),
             Ok(Reply::Failure { error }) => Err(format!("无法识别图片：{error}")),
             Err(error) => {

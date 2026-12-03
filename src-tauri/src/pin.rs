@@ -4,7 +4,10 @@ use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
 use serde::Serialize;
 use std::{
     io::Cursor,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 use tauri::{
@@ -17,11 +20,12 @@ const MAX_TEXT_CHARS: usize = 12_000;
 pub struct PinState {
     generation: AtomicU32,
     visible: AtomicU32,
+    pending: Mutex<Option<PinPayload>>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PinPayload {
+pub struct PinPayload {
     generation: u32,
     max_width: u32,
     max_height: u32,
@@ -29,7 +33,7 @@ struct PinPayload {
     content: PinContent,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum PinContent {
     Image {
@@ -99,9 +103,6 @@ pub fn request_pin(app: &AppHandle) {
     let Some(monitor) = active_monitor(app) else {
         return;
     };
-    let Some(window) = app.get_webview_window("pin") else {
-        return;
-    };
     // Use the monitor's logical work area for layout, and its physical origin for placement.
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
@@ -122,6 +123,15 @@ pub fn request_pin(app: &AppHandle) {
             (f64::from(max_width) * scale) as u32,
             (f64::from(max_height.saturating_sub(34)) * scale) as u32,
         );
+        let content = content.and_then(|content| {
+            content
+                .map(|content| {
+                    crate::tool_window(&app, "pin")
+                        .map(|window| (window, content))
+                        .map_err(|error| error.to_string())
+                })
+                .transpose()
+        });
         let dispatcher = app.clone();
         let _ = app.run_on_main_thread(move || {
             if dispatcher
@@ -133,7 +143,7 @@ pub fn request_pin(app: &AppHandle) {
                 return;
             }
             match content {
-                Ok(Some(content)) => {
+                Ok(Some((window, content))) => {
                     let _ = window.set_position(position);
                     let content = match content {
                         PinContent::Image { url, width, height } => PinContent::Image {
@@ -143,16 +153,15 @@ pub fn request_pin(app: &AppHandle) {
                         },
                         text => text,
                     };
-                    let _ = dispatcher.emit_to(
-                        "pin",
-                        "pin-content",
-                        PinPayload {
+                    if let Ok(mut pending) = dispatcher.state::<PinState>().pending.lock() {
+                        *pending = Some(PinPayload {
                             generation,
                             max_width,
                             max_height,
                             content,
-                        },
-                    );
+                        });
+                    }
+                    let _ = dispatcher.emit_to("pin", "pin-content", ());
                 }
                 Ok(None) => {}
                 Err(error) => {
@@ -161,6 +170,19 @@ pub fn request_pin(app: &AppHandle) {
             }
         });
     });
+}
+
+#[tauri::command]
+pub fn take_pin_content(window: WebviewWindow, state: State<'_, PinState>) -> Option<PinPayload> {
+    if window.label() != "pin" {
+        return None;
+    }
+    state
+        .pending
+        .lock()
+        .ok()?
+        .take()
+        .filter(|payload| payload.generation == state.generation.load(Ordering::SeqCst))
 }
 
 #[tauri::command]
@@ -195,9 +217,12 @@ pub fn dismiss_pin(app: AppHandle) {
     let state = app.state::<PinState>();
     state.generation.fetch_add(1, Ordering::SeqCst);
     state.visible.store(0, Ordering::SeqCst);
+    if let Ok(mut pending) = state.pending.lock() {
+        *pending = None;
+    }
     if let Some(window) = app.get_webview_window("pin") {
         let _ = window.hide();
-        let _ = app.emit_to("pin", "pin-cleared", ());
+        let _ = window.destroy();
     }
 }
 

@@ -81,7 +81,10 @@ pub fn request_capture(app: &AppHandle) {
                 let _ = windows::Win32::Graphics::Dwm::DwmFlush();
             }
         }
-        let result = capture_frame(info, position.x, position.y);
+        let result = capture_frame(info, position.x, position.y).and_then(|frame| {
+            crate::tool_window(&app, "capture").map_err(|error| error.to_string())?;
+            Ok(frame)
+        });
         let dispatcher = app.clone();
         let _ = app.run_on_main_thread(move || {
             let state = dispatcher.state::<CaptureState>();
@@ -89,11 +92,16 @@ pub fn request_capture(app: &AppHandle) {
                 return;
             };
             if !session.active || session.generation != generation {
+                if !session.active {
+                    drop(session);
+                    clear_capture(&dispatcher, None);
+                }
                 return;
             }
             match result {
                 Ok(frame) => {
                     session.frame = Some(Arc::new(frame));
+                    drop(session);
                     let _ = dispatcher.emit_to("capture", "capture-ready", info);
                 }
                 Err(error) => {
@@ -291,6 +299,7 @@ pub fn clear_capture(app: &AppHandle, generation: Option<u32>) {
     }
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.hide();
+        let _ = window.destroy();
     }
 }
 

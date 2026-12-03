@@ -22,7 +22,7 @@ function validJson(text: string) {
   return tree && errors.length === 0 ? tree : undefined;
 }
 
-export function decodeBase64(text: string) {
+function decodeBase64(text: string) {
   const code = text.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
   if (!/^[\w+/]+={0,2}$/.test(code) || /_/.test(code)) throw new Error('输入包含无效的 Base64 字符。');
   return Uint8Array.from(atob(code), (char) => char.charCodeAt(0));

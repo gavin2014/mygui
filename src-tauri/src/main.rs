@@ -5,12 +5,30 @@ mod ocr;
 mod pin;
 mod settings;
 mod translation;
+mod updates;
 
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Emitter, Manager, PhysicalPosition,
     WebviewWindow, WindowEvent,
 };
 use tauri_plugin_global_shortcut::ShortcutState;
+
+fn tool_window(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
+    // Auxiliary WebViews are built on blocking workers, never inside an IPC handler.
+    static CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CREATION.lock().unwrap();
+    if let Some(window) = app.get_webview_window(label) {
+        return Ok(window);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == label)
+        .ok_or_else(|| std::io::Error::other("缺少工具窗口配置"))?;
+    tauri::WebviewWindowBuilder::from_config(app, config)?.build()
+}
 
 fn show_panel(app: &AppHandle) {
     capture::clear_capture(app, None);
@@ -72,6 +90,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_panel(app)
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -93,19 +112,13 @@ fn main() {
         .manage(pin::PinState::default())
         .manage(capture::CaptureState::default())
         .manage(ocr::OcrState::default())
+        .manage(updates::UpdateState::default())
         .setup(|app| {
             let state =
                 settings::SettingsState::load(app.handle()).map_err(std::io::Error::other)?;
             app.manage(state);
             // The panel reads settings when its WebView loads.
-            let panel = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|window| window.label == "main")
-                .ok_or_else(|| std::io::Error::other("缺少主面板窗口配置"))?;
-            tauri::WebviewWindowBuilder::from_config(app, panel)?.build()?;
+            tool_window(app.handle(), "main")?;
             let menu = MenuBuilder::new(app)
                 .text("open", "打开面板")
                 .text("pin", "贴住剪贴板")
@@ -166,9 +179,13 @@ fn main() {
             settings::save_settings,
             translation::translate,
             pin::show_pin,
+            pin::take_pin_content,
             pin::dismiss_pin,
             pin::copy_text,
             ocr::run_ocr,
+            updates::current_version,
+            updates::check_for_update,
+            updates::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("无法启动随手台");

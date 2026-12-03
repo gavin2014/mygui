@@ -12,6 +12,7 @@ pub struct Preferences {
     pub pin_shortcut: String,
     pub capture_shortcut: String,
     pub translation_provider: Option<TranslationProvider>,
+    pub my_memory_email: String,
     pub translation_url: String,
     pub translation_model: String,
     pub translation_target: String,
@@ -24,6 +25,7 @@ impl Default for Preferences {
             pin_shortcut: "F3".into(),
             capture_shortcut: "Ctrl+Shift+A".into(),
             translation_provider: None,
+            my_memory_email: String::new(),
             translation_url: "https://api.openai.com/v1".into(),
             translation_model: String::new(),
             translation_target: "自动（中英互译）".into(),
@@ -41,6 +43,7 @@ pub struct SettingsState {
 pub struct Snapshot {
     settings: Preferences,
     shortcut_error: Option<String>,
+    #[serde(skip)]
     registered: [Option<u32>; 3],
 }
 
@@ -142,6 +145,7 @@ pub fn save_settings(
     mut settings: Preferences,
 ) -> Result<Snapshot, String> {
     settings.translation_provider = Some(settings.provider());
+    settings.my_memory_email = settings.my_memory_email.trim().to_owned();
     let mut data = state.data.lock().map_err(|e| e.to_string())?;
     let [panel, pin, capture] = settings.shortcuts().map(parse_shortcut);
     let proposed = [panel?, pin?, capture?];

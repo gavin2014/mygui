@@ -3,6 +3,7 @@ export type Preferences = {
   pinShortcut: string;
   captureShortcut: string;
   translationProvider: 'free' | 'custom';
+  myMemoryEmail: string;
   translationUrl: string;
   translationModel: string;
   translationTarget: string;

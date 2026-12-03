@@ -73,12 +73,15 @@ async function receive(pin: Pin) {
 }
 
 onMounted(async () => {
-  listeners.push(await listen<Pin>('pin-content', ({ payload }) => {
-    receive(payload).catch((error) => console.error('贴图失败', error));
-  }));
-  listeners.push(await listen('pin-cleared', () => { generation = 0; url.value = ''; alt.value = ''; }));
+  const load = async () => {
+    const pin = await invoke<Pin | null>('take_pin_content');
+    if (pin) await receive(pin);
+  };
+  const refresh = () => { void load().catch((error) => console.error('贴图失败', error)); };
+  listeners.push(await listen('pin-content', refresh));
+  refresh();
 });
-onUnmounted(() => listeners.forEach((stop) => stop()));
+onUnmounted(() => { generation = 0; listeners.forEach((stop) => stop()); });
 </script>
 
 <template>

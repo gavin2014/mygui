@@ -18,8 +18,13 @@ let anchor: Point | undefined;
 let pointerId: number | undefined;
 let pending = false;
 let unlisten: UnlistenFn | undefined;
+let moveFrame = 0;
+let lastMove: PointerEvent | undefined;
 
 function reset() {
+  cancelAnimationFrame(moveFrame);
+  moveFrame = 0;
+  lastMove = undefined;
   if (preview.value) URL.revokeObjectURL(preview.value);
   preview.value = '';
   session = undefined;
@@ -74,7 +79,7 @@ function down(event: PointerEvent) {
   move(event);
 }
 
-function move(event: PointerEvent) {
+function updateSelection(event: PointerEvent) {
   if (!session || !anchor || event.pointerId !== pointerId) return;
   const end = point(event);
   const x = Math.min(anchor.x, end.x);
@@ -88,9 +93,23 @@ function move(event: PointerEvent) {
     height: Math.ceil(bottom * session.height / innerHeight) - py };
 }
 
+function move(event: PointerEvent) {
+  if (!anchor || event.pointerId !== pointerId) return;
+  lastMove = event;
+  if (moveFrame) return;
+  moveFrame = requestAnimationFrame(() => {
+    moveFrame = 0;
+    if (lastMove) updateSelection(lastMove);
+    lastMove = undefined;
+  });
+}
+
 async function up(event: PointerEvent) {
   if (event.pointerId !== pointerId || !session) return;
-  move(event);
+  cancelAnimationFrame(moveFrame);
+  moveFrame = 0;
+  lastMove = undefined;
+  updateSelection(event);
   anchor = undefined;
   pointerId = undefined;
   const region = pixels.value;

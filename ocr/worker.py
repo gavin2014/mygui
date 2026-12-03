@@ -10,8 +10,10 @@ MAX_IMAGE_BYTES = 24 * 1024 * 1024
 
 
 def make_engine(model_dir):
+    import cv2
     from rapidocr import ModelType, OCRVersion, RapidOCR
 
+    cv2.setNumThreads(min(os.cpu_count() or 1, 2))
     detection = model_dir / "PP-OCRv6_det_tiny.onnx"
     recognition = model_dir / "PP-OCRv6_rec_tiny.onnx"
     if not detection.is_file() or not recognition.is_file():
@@ -22,6 +24,7 @@ def make_engine(model_dir):
         "Global.use_cls": False,
         "Global.max_side_len": 2560,
         "EngineConfig.onnxruntime.intra_op_num_threads": min(os.cpu_count() or 1, 4),
+        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
         "Det.ocr_version": OCRVersion.PPOCRV6,
         "Det.model_type": ModelType.TINY,
         "Det.model_path": str(detection),
@@ -60,6 +63,8 @@ def serve(model_dir):
             }
         except Exception as error:
             response = {"error": str(error) or type(error).__name__}
+        finally:
+            del image
         protocol_output.write((json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8"))
         protocol_output.flush()
 
