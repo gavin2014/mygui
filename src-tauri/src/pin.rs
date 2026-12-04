@@ -3,6 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
 use serde::Serialize;
 use std::{
+    collections::{HashMap, HashSet},
     io::Cursor,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -11,22 +12,39 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, State, WebviewWindow,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalRect, PhysicalSize, State,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 const MAX_TEXT_CHARS: usize = 12_000;
 
 #[derive(Default)]
 pub struct PinState {
-    generation: AtomicU32,
-    visible: AtomicU32,
-    pending: Mutex<Option<PinPayload>>,
+    next_id: AtomicU32,
+    windows: Mutex<PinWindows>,
+}
+
+#[derive(Default)]
+struct PinWindows {
+    pending: HashMap<String, PendingPin>,
+    visible: HashSet<String>,
+    watching_escape: bool,
+}
+
+struct PendingPin {
+    placement: PinPlacement,
+    payload: Option<PinPayload>,
+}
+
+struct PinPlacement {
+    cursor: PhysicalPosition<i32>,
+    area: PhysicalRect<i32, u32>,
+    scale: f64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PinPayload {
-    generation: u32,
     max_width: u32,
     max_height: u32,
     #[serde(flatten)]
@@ -100,154 +118,251 @@ fn read_clipboard(width: u32, height: u32) -> Result<Option<PinContent>, String>
 }
 
 pub fn request_pin(app: &AppHandle) {
-    let Some(monitor) = active_monitor(app) else {
+    let Ok(cursor) = app.cursor_position() else {
         return;
     };
-    // Use the monitor's logical work area for layout, and its physical origin for placement.
-    let scale = monitor.scale_factor();
-    let area = monitor.work_area();
-    let max_width = ((area.size.width as f64 / scale * 0.75) as u32).max(160);
-    let max_height = ((area.size.height as f64 / scale * 0.75) as u32).max(100);
-    let position = PhysicalPosition::new(
-        area.position.x + (36.0 * scale) as i32,
-        area.position.y + (48.0 * scale) as i32,
-    );
-    let generation = app
-        .state::<PinState>()
-        .generation
-        .fetch_add(1, Ordering::SeqCst)
-        .wrapping_add(1);
+    let Some(monitor) = app
+        .monitor_from_point(cursor.x, cursor.y)
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let placement = PinPlacement {
+        cursor: PhysicalPosition::new(cursor.x.round() as i32, cursor.y.round() as i32),
+        area: *monitor.work_area(),
+        scale: monitor.scale_factor(),
+    };
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let content = read_clipboard(
-            (f64::from(max_width) * scale) as u32,
-            (f64::from(max_height.saturating_sub(34)) * scale) as u32,
-        );
-        let content = content.and_then(|content| {
-            content
-                .map(|content| {
-                    crate::tool_window(&app, "pin")
-                        .map(|window| (window, content))
-                        .map_err(|error| error.to_string())
-                })
-                .transpose()
-        });
-        let dispatcher = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if dispatcher
-                .state::<PinState>()
-                .generation
-                .load(Ordering::SeqCst)
-                != generation
-            {
-                return;
-            }
-            match content {
-                Ok(Some((window, content))) => {
-                    let _ = window.set_position(position);
-                    let content = match content {
-                        PinContent::Image { url, width, height } => PinContent::Image {
-                            url,
-                            width: (f64::from(width) / scale).ceil() as u32,
-                            height: (f64::from(height) / scale).ceil() as u32,
-                        },
-                        text => text,
-                    };
-                    if let Ok(mut pending) = dispatcher.state::<PinState>().pending.lock() {
-                        *pending = Some(PinPayload {
-                            generation,
-                            max_width,
-                            max_height,
-                            content,
-                        });
-                    }
-                    let _ = dispatcher.emit_to("pin", "pin-content", ());
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    let _ = dispatcher.emit_to("main", "pin-error", error);
-                }
-            }
-        });
+        if let Err(error) = create_pin(&app, placement) {
+            let _ = app.emit_to("main", "pin-error", error);
+        }
     });
+}
+
+fn create_pin(app: &AppHandle, placement: PinPlacement) -> Result<(), String> {
+    let scale = placement.scale;
+    let max_width = ((f64::from(placement.area.size.width) / scale * 0.75) as u32).max(160);
+    let max_height = ((f64::from(placement.area.size.height) / scale * 0.75) as u32).max(100);
+    let Some(content) = read_clipboard(
+        (f64::from(max_width) * scale) as u32,
+        (f64::from(max_height) * scale) as u32,
+    )?
+    else {
+        return Ok(());
+    };
+    let content = match content {
+        PinContent::Image { url, width, height } => PinContent::Image {
+            url,
+            width: (f64::from(width) / scale).ceil() as u32,
+            height: (f64::from(height) / scale).ceil() as u32,
+        },
+        text => text,
+    };
+    let state = app.state::<PinState>();
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "pin")
+        .ok_or("缺少贴图窗口配置。")?
+        .clone();
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    config.label = format!("pin-{id}");
+    let label = config.label.clone();
+    state
+        .windows
+        .lock()
+        .map_err(|_| "无法创建贴图。")?
+        .pending
+        .insert(
+            label.clone(),
+            PendingPin {
+                placement,
+                payload: Some(PinPayload {
+                    max_width,
+                    max_height,
+                    content,
+                }),
+            },
+        );
+    if let Err(error) =
+        WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build())
+    {
+        forget_pin(app, &label);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+pub fn is_pin_window(label: &str) -> bool {
+    label.starts_with("pin-")
 }
 
 #[tauri::command]
 pub fn take_pin_content(window: WebviewWindow, state: State<'_, PinState>) -> Option<PinPayload> {
-    if window.label() != "pin" {
-        return None;
-    }
     state
-        .pending
+        .windows
         .lock()
         .ok()?
+        .pending
+        .get_mut(window.label())?
+        .payload
         .take()
-        .filter(|payload| payload.generation == state.generation.load(Ordering::SeqCst))
+}
+
+fn anchored_axis(cursor: i32, start: i32, available: u32, extent: u32) -> i32 {
+    let last_start = start + available.saturating_sub(extent) as i32;
+    let anchored = if cursor > last_start {
+        cursor - extent as i32
+    } else {
+        cursor
+    };
+    anchored.clamp(start, last_start)
 }
 
 #[tauri::command]
 pub fn show_pin(
     window: WebviewWindow,
     state: State<'_, PinState>,
-    generation: u32,
     width: u32,
     height: u32,
 ) -> Result<(), String> {
-    if window.label() != "pin" {
-        return Err("操作仅对贴图窗口可用。".into());
-    }
-    if generation != state.generation.load(Ordering::SeqCst) {
-        return Ok(());
-    }
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    window
-        .set_size(PhysicalSize::new(
-            (width.clamp(128, 8192) as f64 * scale).round() as u32,
-            (height.clamp(64, 8192) as f64 * scale).round() as u32,
-        ))
-        .map_err(|e| e.to_string())?;
+    let label = window.label();
+    let pin = state
+        .windows
+        .lock()
+        .map_err(|_| "无法显示贴图。")?
+        .pending
+        .remove(label)
+        .ok_or("找不到待显示的贴图。")?;
+    let PinPlacement {
+        cursor,
+        area,
+        scale,
+    } = pin.placement;
+    let size = PhysicalSize::new(
+        (f64::from(width.clamp(128, 8192)) * scale).round() as u32,
+        (f64::from(height.clamp(88, 8192)) * scale).round() as u32,
+    );
+    let position = PhysicalPosition::new(
+        anchored_axis(cursor.x, area.position.x, area.size.width, size.width),
+        anchored_axis(cursor.y, area.position.y, area.size.height, size.height),
+    );
+    window.set_position(position).map_err(|e| e.to_string())?;
+    window.set_size(size).map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
-    state.visible.store(generation, Ordering::SeqCst);
-    watch_escape(window.app_handle(), generation);
+    let mut windows = state.windows.lock().map_err(|_| "无法登记贴图。")?;
+    windows.visible.insert(label.to_owned());
+    if !windows.watching_escape {
+        windows.watching_escape = true;
+        watch_escape(window.app_handle().clone());
+    }
     Ok(())
 }
 
 #[tauri::command]
-pub fn dismiss_pin(app: AppHandle) {
-    let state = app.state::<PinState>();
-    state.generation.fetch_add(1, Ordering::SeqCst);
-    state.visible.store(0, Ordering::SeqCst);
-    if let Ok(mut pending) = state.pending.lock() {
-        *pending = None;
+pub fn dismiss_pin(window: WebviewWindow) -> Result<(), String> {
+    if !is_pin_window(window.label()) {
+        return Err("操作仅对贴图窗口可用。".into());
     }
-    if let Some(window) = app.get_webview_window("pin") {
-        let _ = window.hide();
-        let _ = window.destroy();
+    window.destroy().map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub fn drag_pin(window: WebviewWindow, resize: bool) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, POINT, WPARAM},
+        UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON},
+            WindowsAndMessaging::{
+                GetCursorPos, PostMessageW, HTBOTTOMRIGHT, HTCAPTION, WM_NCLBUTTONDOWN,
+            },
+        },
+    };
+    if !is_pin_window(window.label()) {
+        return Err("操作仅对贴图窗口可用。".into());
+    }
+    let pin = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(hwnd) = pin.hwnd() else { return };
+            let mut point = POINT::default();
+            unsafe {
+                if GetAsyncKeyState(i32::from(VK_LBUTTON.0)) >= 0
+                    || GetCursorPos(&mut point).is_err()
+                {
+                    return;
+                }
+                let _ = ReleaseCapture();
+                let hit = if resize { HTBOTTOMRIGHT } else { HTCAPTION };
+                // WM_NCLBUTTONDOWN takes signed screen coordinates packed into LPARAM.
+                let packed = u32::from(point.x as u16) | (u32::from(point.y as u16) << 16);
+                let _ = PostMessageW(
+                    Some(HWND(hwnd.0)),
+                    WM_NCLBUTTONDOWN,
+                    WPARAM(hit as usize),
+                    LPARAM(packed as isize),
+                );
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+pub fn forget_pin(app: &AppHandle, label: &str) {
+    if let Ok(mut windows) = app.state::<PinState>().windows.lock() {
+        windows.pending.remove(label);
+        windows.visible.remove(label);
     }
 }
 
 #[cfg(windows)]
-fn watch_escape(app: &AppHandle, generation: u32) {
+fn dismiss_pin_under_cursor(app: &AppHandle) {
+    use windows::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, WindowFromPoint, GA_ROOT},
+    };
+    let mut point = POINT::default();
+    let root = unsafe {
+        if GetCursorPos(&mut point).is_err() {
+            return;
+        }
+        GetAncestor(WindowFromPoint(point), GA_ROOT)
+    };
+    if let Some(window) = app.webview_windows().into_values().find(|window| {
+        is_pin_window(window.label()) && window.hwnd().is_ok_and(|hwnd| hwnd.0 == root.0)
+    }) {
+        let _ = dismiss_pin(window);
+    }
+}
+
+#[cfg(windows)]
+fn watch_escape(app: AppHandle) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
-    // Check only Escape and only while a pin is displayed. The foreground app still receives Escape.
-    let app = app.clone();
+    let escape_down = || unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0 };
     std::thread::spawn(move || {
-        while app.state::<PinState>().visible.load(Ordering::SeqCst) == generation {
-            let pressed = unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) };
-            if pressed != 0 {
-                let dispatcher = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    if dispatcher
-                        .state::<PinState>()
-                        .visible
-                        .load(Ordering::SeqCst)
-                        == generation
-                    {
-                        dismiss_pin(dispatcher);
-                    }
-                });
-                break;
+        let state = app.state::<PinState>();
+        let mut was_down = escape_down();
+        loop {
+            {
+                let Ok(mut windows) = state.windows.lock() else {
+                    break;
+                };
+                if windows.visible.is_empty() {
+                    windows.watching_escape = false;
+                    break;
+                }
             }
+            let down = escape_down();
+            if down && !was_down {
+                let dispatcher = app.clone();
+                let _ = app.run_on_main_thread(move || dismiss_pin_under_cursor(&dispatcher));
+            }
+            was_down = down;
             std::thread::sleep(Duration::from_millis(15));
         }
     });
@@ -258,4 +373,17 @@ pub fn copy_text(text: String) -> Result<(), String> {
     Clipboard::new()
         .and_then(|mut clipboard| clipboard.set_text(text))
         .map_err(|e| format!("无法复制：{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::anchored_axis;
+
+    #[test]
+    fn pins_at_the_cursor_and_flips_at_the_workspace_edge() {
+        assert_eq!(anchored_axis(300, 0, 1000, 160), 300);
+        assert_eq!(anchored_axis(950, 0, 1000, 160), 790);
+        assert_eq!(anchored_axis(-30, -1920, 1920, 160), -190);
+        assert_eq!(anchored_axis(50, 0, 1000, 960), 0);
+    }
 }

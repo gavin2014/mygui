@@ -4,6 +4,8 @@ mod capture;
 mod launcher;
 mod ocr;
 mod pin;
+#[cfg(windows)]
+mod power;
 mod settings;
 mod translation;
 mod updates;
@@ -159,11 +161,20 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if pin::is_pin_window(window.label()) {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.destroy();
+                    }
+                    WindowEvent::Destroyed => pin::forget_pin(window.app_handle(), window.label()),
+                    _ => {}
+                }
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                if window.label() == "pin" {
-                    pin::dismiss_pin(window.app_handle().clone());
-                } else if window.label() == "capture" {
+                if window.label() == "capture" {
                     capture::clear_capture(window.app_handle(), None);
                 } else {
                     let _ = window.hide();
@@ -189,7 +200,9 @@ fn main() {
             pin::show_pin,
             pin::take_pin_content,
             pin::dismiss_pin,
+            pin::drag_pin,
             pin::copy_text,
+            power::run_power_action,
             ocr::run_ocr,
             updates::current_version,
             updates::check_for_update,

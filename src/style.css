@@ -55,9 +55,14 @@ button, h1, h2, p { margin: 0; }
 .primary-button:hover { background: #a2f7dc; }
 pre { margin: 0; max-height: 190px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 13px; font: 13px/1.6 var(--mono); }
 kbd { display: inline-block; padding: 1px 5px; min-width: 21px; border: 1px solid #3b4c5a; border-radius: 4px; color: #d7e5ee; background: #19242e; font: 11px/1.5 var(--mono); text-align: center; }
-.pin-window { height: 100%; background: #10151d; user-select: none; }
-.pin-bar { height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px 0 10px; font-size: 11px; border-bottom: 1px solid #344452; color: #b5c7d7; background: #18212c; cursor: move; }
-.pin-window img { width: 100%; height: calc(100% - 34px); display: block; object-fit: contain; object-position: center top; cursor: move; }
+.pin-window { position: relative; height: 100%; background: #10151d; user-select: none; cursor: move; }
+.pin-window img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.pin-resize { position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; cursor: nwse-resize; }
+.pin-resize::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 12px; height: 12px; border-right: 2px solid #eef4fa; border-bottom: 2px solid #eef4fa; filter: drop-shadow(0 0 1px #10151d); opacity: .75; }
+.pin-resize:hover::after { opacity: 1; }
+.pin-menu { position: absolute; z-index: 1; display: grid; width: 105px; padding: 4px; border: 1px solid #506276; border-radius: 7px; background: #18212c; cursor: default; }
+.pin-menu button { min-height: 28px; padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: #eef4fa; font-size: 12px; text-align: left; }
+.pin-menu button:hover { background: #263444; }
 .aes-form { display: grid; gap: 6px; margin-top: 12px; padding: 12px; border: 1px solid var(--stroke); border-radius: 8px; }
 .aes-form p, .aes-form label { color: var(--muted); font-size: 12px; }
 .aes-form input { padding: 6px 8px; border-radius: 4px; background: var(--bg); border: 1px solid #3b4c5a; color: inherit; }
@@ -82,6 +87,13 @@ kbd { display: inline-block; padding: 1px 5px; min-width: 21px; border: 1px soli
 .capture-surface { position: relative; width: 100%; height: 100%; background: #10151d; cursor: crosshair; outline: none; user-select: none; touch-action: none; }
 .capture-preview, .capture-shade { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .capture-shade { background: rgb(0 0 0 / 39%); }
-.capture-selection { position: absolute; outline: 1px solid #76f0c7; box-shadow: 0 0 0 9999px rgb(0 0 0 / 39%); pointer-events: none; }
+.capture-selection { position: absolute; overflow: hidden; outline: 1px solid #76f0c7; box-shadow: 0 0 0 9999px rgb(0 0 0 / 39%); pointer-events: none; }
+.capture-annotations { display: block; width: 100%; height: 100%; }
+.capture-text { position: absolute; height: 28px; padding: 0; border: 0; border-radius: 2px; outline: 1px solid #76f0c7; background: #10151db3; color: #ff453a; font: 600 22px/28px 'Segoe UI', 'Microsoft YaHei UI', sans-serif; pointer-events: auto; }
+.capture-toolbar { position: absolute; z-index: 1; display: flex; gap: 2px; padding: 4px; border: 1px solid #506276; border-radius: 8px; background: #10151d; box-shadow: 0 4px 12px #0005; cursor: default; }
+.capture-toolbar button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: #eef4fa; white-space: nowrap; }
+.capture-toolbar button:not(:disabled):hover, .capture-toolbar button[aria-pressed=true] { background: #26493f; color: var(--accent); }
+.capture-toolbar .capture-copy { background: var(--accent); color: #10251e; font-weight: 650; }
+.capture-toolbar button:disabled { cursor: default; opacity: .45; }
 .capture-hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); max-width: 90%; padding: 8px 14px; border-radius: 7px; background: #10151ded; border: 1px solid #506276; color: #eef4fa; pointer-events: none; }
 

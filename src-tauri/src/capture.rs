@@ -1,13 +1,17 @@
 use arboard::{Clipboard, ImageData};
-use image::{codecs::png::PngEncoder, ColorType, ImageEncoder, RgbaImage};
+use image::{
+    codecs::png::{PngDecoder, PngEncoder},
+    ColorType, DynamicImage, ImageDecoder, ImageEncoder, RgbaImage,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
+    io::Cursor,
     sync::{Arc, Mutex},
 };
 use tauri::{
-    ipc::Response, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State,
-    WebviewWindow,
+    ipc::{InvokeBody, Request, Response},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow,
 };
 
 #[derive(Default)]
@@ -41,6 +45,12 @@ pub struct Selection {
     y: u32,
     width: u32,
     height: u32,
+}
+
+#[derive(Deserialize)]
+struct CopyCapture {
+    generation: u32,
+    selection: Selection,
 }
 
 pub fn request_capture(app: &AppHandle) {
@@ -315,34 +325,133 @@ pub fn cancel_capture(app: AppHandle, generation: u32, error: Option<String>) {
     }
 }
 
-#[tauri::command]
-pub fn copy_capture(
-    app: AppHandle,
-    state: State<'_, CaptureState>,
-    generation: u32,
+fn render_selection(
+    frame: &RgbaImage,
     selection: Selection,
-) -> Result<(), String> {
-    let frame = state.frame(generation)?;
+    marks: &[u8],
+) -> Result<RgbaImage, String> {
     let width = selection
         .width
-        .min(frame.info.width.saturating_sub(selection.x));
+        .min(frame.width().saturating_sub(selection.x));
     let height = selection
         .height
-        .min(frame.info.height.saturating_sub(selection.y));
+        .min(frame.height().saturating_sub(selection.y));
     if width == 0 || height == 0 {
         return Err("请拖动选择有效的截图区域。".into());
     }
-    let selected =
-        image::imageops::crop_imm(&frame.image, selection.x, selection.y, width, height).to_image();
-    Clipboard::new()
-        .and_then(|mut clipboard| {
-            clipboard.set_image(ImageData {
-                width: width as usize,
-                height: height as usize,
-                bytes: Cow::Owned(selected.into_raw()),
+    let mut selected =
+        image::imageops::crop_imm(frame, selection.x, selection.y, width, height).to_image();
+    if !marks.is_empty() {
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(width);
+        limits.max_image_height = Some(height);
+        let decoder = PngDecoder::with_limits(Cursor::new(marks), limits)
+            .map_err(|_| "无法读取截图标注。")?;
+        if decoder.dimensions() != (width, height) {
+            return Err("截图标注与选区不匹配。".into());
+        }
+        let overlay = DynamicImage::from_decoder(decoder)
+            .map_err(|_| "无法读取截图标注。")?
+            .into_rgba8();
+        image::imageops::overlay(&mut selected, &overlay, 0, 0);
+    }
+    Ok(selected)
+}
+
+#[tauri::command]
+pub async fn copy_capture(
+    window: WebviewWindow,
+    state: State<'_, CaptureState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    if window.label() != "capture" {
+        return Err("截图窗口不可用。".into());
+    }
+    let (metadata, marks) = match request.body() {
+        InvokeBody::Json(metadata) => (serde_json::from_value(metadata.clone()), Vec::new()),
+        InvokeBody::Raw(marks) => {
+            if marks.len() > 32 * 1024 * 1024 {
+                return Err("截图标注文件过大。".into());
+            }
+            let metadata = request
+                .headers()
+                .get("x-mygui-capture")
+                .and_then(|value| value.to_str().ok())
+                .ok_or("缺少截图选区。")?;
+            (serde_json::from_str(metadata), marks.clone())
+        }
+    };
+    let CopyCapture {
+        generation,
+        selection,
+    } = metadata.map_err(|_| "截图选区无效。")?;
+    let frame = state.frame(generation)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let selected = render_selection(&frame.image, selection, &marks)?;
+        let app = window.app_handle();
+        let state = app.state::<CaptureState>();
+        let session = state.0.lock().map_err(|_| "无法读取截图状态。")?;
+        if !session.active || session.generation != generation {
+            return Err("截图会话已结束。".into());
+        }
+        Clipboard::new()
+            .and_then(|mut clipboard| {
+                clipboard.set_image(ImageData {
+                    width: selected.width() as usize,
+                    height: selected.height() as usize,
+                    bytes: Cow::Owned(selected.into_raw()),
+                })
             })
-        })
-        .map_err(|e| format!("无法将截图复制到剪贴板：{e}"))?;
-    clear_capture(&app, Some(generation));
-    Ok(())
+            .map_err(|e| format!("无法将截图复制到剪贴板：{e}"))?;
+        drop(session);
+        clear_capture(app, Some(generation));
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    #[test]
+    fn composites_annotations_at_the_original_crop_size() {
+        let frame = RgbaImage::from_fn(4, 4, |x, y| Rgba([x as u8, y as u8, 80, 255]));
+        let mut marks = RgbaImage::new(2, 2);
+        let red = Rgba([255, 69, 58, 255]);
+        marks.put_pixel(1, 0, red);
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(marks.as_raw(), 2, 2, ColorType::Rgba8.into())
+            .unwrap();
+
+        let crop = render_selection(
+            &frame,
+            Selection {
+                x: 1,
+                y: 1,
+                width: 2,
+                height: 2,
+            },
+            &png,
+        )
+        .unwrap();
+        assert_eq!(crop.dimensions(), (2, 2));
+        assert_eq!(crop.get_pixel(0, 0), frame.get_pixel(1, 1));
+        assert_eq!(crop.get_pixel(1, 0), &red);
+        assert_eq!(crop.get_pixel(1, 1), frame.get_pixel(2, 2));
+        assert!(render_selection(
+            &frame,
+            Selection {
+                x: 1,
+                y: 1,
+                width: 3,
+                height: 3
+            },
+            &png
+        )
+        .is_err());
+    }
 }

@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-type Pin = { generation: number; maxWidth: number; maxHeight: number } & (
+type Pin = { maxWidth: number; maxHeight: number } & (
   { kind: 'image'; url: string; width: number; height: number } | { kind: 'text'; text: string }
 );
+const pinWindow = getCurrentWindow();
 const url = ref('');
 const alt = ref('');
-const listeners: UnlistenFn[] = [];
-let generation = 0;
-const headerSize = 34;
+const alwaysOnTop = ref(true);
+const menu = ref<HTMLElement>();
+const menuPosition = ref<{ left: string; top: string }>();
 
 function drawText(text: string, maxWidth: number, maxHeight: number) {
   const canvas = document.createElement('canvas');
@@ -58,38 +58,62 @@ function drawText(text: string, maxWidth: number, maxHeight: number) {
   return { url: canvas.toDataURL('image/png'), width, height };
 }
 
-async function receive(pin: Pin) {
-  generation = pin.generation;
-  const drawable = pin.kind === 'image' ? pin : drawText(pin.text, pin.maxWidth, pin.maxHeight - headerSize);
-  const pending = new Image();
-  pending.src = drawable.url;
-  await pending.decode();
-  if (generation !== pin.generation) return;
-  url.value = drawable.url;
-  alt.value = pin.kind === 'text' ? pin.text : '剪贴板图片';
+async function openMenu(event: MouseEvent) {
+  const { clientX, clientY } = event;
+  menuPosition.value = { left: '10px', top: '10px' };
   await nextTick();
-  if (generation !== pin.generation) return;
-  await invoke('show_pin', { generation, width: drawable.width, height: drawable.height + headerSize });
+  if (!menu.value) return;
+  const { width, height } = menu.value.getBoundingClientRect();
+  menuPosition.value = {
+    left: `${Math.max(10, Math.min(clientX, window.innerWidth - width - 10))}px`,
+    top: `${Math.max(10, Math.min(clientY, window.innerHeight - height - 10))}px`,
+  };
+}
+
+function movePin() {
+  if (menuPosition.value) menuPosition.value = undefined;
+  else void invoke('drag_pin', { resize: false }).catch(console.error);
+}
+
+function resizePin() {
+  menuPosition.value = undefined;
+  void invoke('drag_pin', { resize: true }).catch(console.error);
+}
+
+async function toggleAlwaysOnTop() {
+  const next = !alwaysOnTop.value;
+  menuPosition.value = undefined;
+  await pinWindow.setAlwaysOnTop(next);
+  alwaysOnTop.value = next;
 }
 
 onMounted(async () => {
-  const load = async () => {
+  try {
     const pin = await invoke<Pin | null>('take_pin_content');
-    if (pin) await receive(pin);
-  };
-  const refresh = () => { void load().catch((error) => console.error('贴图失败', error)); };
-  listeners.push(await listen('pin-content', refresh));
-  refresh();
+    if (!pin) throw new Error('找不到剪贴板内容。');
+    const drawable = pin.kind === 'image' ? pin : drawText(pin.text, pin.maxWidth, pin.maxHeight);
+    const pending = new Image();
+    pending.src = drawable.url;
+    await pending.decode();
+    url.value = drawable.url;
+    alt.value = pin.kind === 'text' ? pin.text : '剪贴板图片';
+    await nextTick();
+    await invoke('show_pin', { width: drawable.width, height: drawable.height });
+  } catch (error) {
+    console.error('贴图失败', error);
+    await invoke('dismiss_pin');
+  }
 });
-onUnmounted(() => { generation = 0; listeners.forEach((stop) => stop()); });
 </script>
 
 <template>
-  <div class="pin-window">
-    <header class="pin-bar" @mousedown.self="getCurrentWindow().startDragging()">
-      <span data-tauri-drag-region>贴图</span>
-      <button class="icon-button" title="取消贴图（Esc）" aria-label="取消贴图" @click="invoke('dismiss_pin')">×</button>
-    </header>
-    <img v-if="url" :src="url" :alt="alt" draggable="false" @mousedown.left="getCurrentWindow().startDragging()">
+  <div class="pin-window" @mousedown.left="movePin" @contextmenu.prevent="openMenu">
+    <img v-if="url" :src="url" :alt="alt" draggable="false">
+    <div class="pin-resize" title="拖拽缩放" @mousedown.left.stop.prevent="resizePin" />
+    <div v-if="menuPosition" ref="menu" class="pin-menu" :style="menuPosition" aria-label="贴图操作"
+      @mousedown.stop @contextmenu.stop.prevent>
+      <button :aria-pressed="alwaysOnTop" @click="toggleAlwaysOnTop">{{ alwaysOnTop ? '取消置顶' : '设为置顶' }}</button>
+      <button @click="invoke('dismiss_pin')">关闭贴图</button>
+    </div>
   </div>
 </template>

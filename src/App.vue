@@ -56,7 +56,17 @@ async function startCapture() {
 
 type AppMatch = { name: string; target: string; exact: boolean };
 type DesktopAction = Omit<Tool, 'id'> & { id: 'open-app' | 'reveal-path'; target: string; icon?: string };
-type Action = Tool | DesktopAction;
+type PowerAction = Omit<Tool, 'id'> & { id: 'power'; action: 'shutdown' | 'sleep' | 'lock'; names: string[] };
+type Action = Tool | DesktopAction | PowerAction;
+const powerActions: PowerAction[] = [
+  { id: 'power', action: 'shutdown', names: ['关机', 'shutdown'], title: '关机', detail: '关闭这台电脑', glyph: '⏻' },
+  { id: 'power', action: 'sleep', names: ['睡眠', 'sleep'], title: '睡眠', detail: '让这台电脑进入睡眠', glyph: '☾' },
+  { id: 'power', action: 'lock', names: ['锁屏', '锁定', 'lock', 'lock screen'], title: '锁屏', detail: '锁定当前 Windows 会话', glyph: '🔒' },
+];
+const powerMatch = computed(() => {
+  const text = input.value.trim().toLowerCase();
+  return powerActions.find((command) => command.names.includes(text));
+});
 const appMatches = ref<AppMatch[]>([]);
 const panelGeneration = ref(0);
 const appIcons = ref(new Map<string, string>());
@@ -109,14 +119,14 @@ const suggestions = computed<Action[]>(() => {
     const index = prioritizedPath && !hasExactApp ? 0 : firstApp < 0 ? actions.length : firstApp + 1;
     actions.splice(index, 0, location);
   }
-  return [...actions, ...extra];
+  return powerMatch.value ? [powerMatch.value, ...actions, ...extra] : [...actions, ...extra];
 });
 
-watch([desktopText, image, showSettings, panelGeneration], ([text, currentImage, panelSettings], previous, onCleanup) => {
+watch([desktopText, image, showSettings, panelGeneration, powerMatch], ([text, currentImage, panelSettings], previous, onCleanup) => {
   if (panelGeneration.value !== previous[3]) selected.value = 0;
   appMatches.value = [];
   appIcons.value.clear();
-  if (currentImage || panelSettings || !isFileName(text) || text.length > 120 || isExplorerName(text)) return;
+  if (currentImage || panelSettings || powerMatch.value || !isFileName(text) || text.length > 120 || isExplorerName(text)) return;
   let stale = false;
   let pending: Promise<void> | undefined;
   function load() {
@@ -215,7 +225,11 @@ async function run(tool?: Action, submittedAes = false) {
   try {
     let output: string;
     let detail = '';
-    if (tool.id === 'open-app' || tool.id === 'reveal-path') {
+    if (tool.id === 'power') {
+      await invoke('run_power_action', { action: tool.action });
+      if (revision === current) input.value = '';
+      return;
+    } else if (tool.id === 'open-app' || tool.id === 'reveal-path') {
       if (tool.id === 'open-app') await invoke('open_application', { target: tool.target });
       else await invoke('reveal_location', { text: tool.target });
       if (revision === current) await invoke('hide_panel');
@@ -307,7 +321,7 @@ function keydown(event: KeyboardEvent) {
   }
   if (showSettings.value || aes.value || (event.target !== source.value && (event.target as HTMLElement) !== document.body)) return;
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    if (suggestions.value.length) { event.preventDefault(); void submitSelection(); }
+    if (suggestions.value.length) { event.preventDefault(); if (!event.repeat) void submitSelection(); }
   }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.shiftKey && !event.ctrlKey && !event.metaKey
     && (event.altKey || !input.value.includes('\n'))) {

@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "随手台",
   "mainBinaryName": "mygui",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "identifier": "local.mygui.palette",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -22,7 +22,8 @@
         "label": "pin", "create": false, "title": "随手台贴图", "url": "index.html?view=pin",
         "width": 380, "height": 240, "visible": false, "focus": false,
         "focusable": false, "decorations": false, "skipTaskbar": true,
-        "resizable": false, "alwaysOnTop": true, "backgroundColor": "#10151d"
+        "minWidth": 128, "minHeight": 88, "resizable": true, "maximizable": false,
+        "alwaysOnTop": true, "shadow": false, "backgroundColor": "#10151d"
       },
       {
         "label": "capture", "create": false, "title": "随手台截图", "url": "index.html?view=capture",

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
   "description": "Events and window dragging for the local desktop UI",
-  "windows": ["main", "pin", "capture"],
+  "windows": ["main", "capture"],
   "permissions": ["core:event:default", "core:window:allow-start-dragging"]
 }
 
