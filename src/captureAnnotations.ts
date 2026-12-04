@@ -1,7 +1,7 @@
 export type Point = { x: number; y: number };
 export type ShapeTool = 'rectangle' | 'arrow';
-export type Annotation = { kind: ShapeTool; from: Point; to: Point }
-  | { kind: 'text'; at: Point; text: string };
+export type ShapeAnnotation = { kind: ShapeTool; from: Point; to: Point };
+export type Annotation = ShapeAnnotation | { kind: 'text'; at: Point; text: string };
 
 export function drawAnnotation(ctx: CanvasRenderingContext2D, mark: Annotation) {
   ctx.lineWidth = 3;

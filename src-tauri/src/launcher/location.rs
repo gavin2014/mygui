@@ -289,6 +289,35 @@ fn relative(path: &str) -> Result<(), String> {
     search_in_explorer(&tail, None)
 }
 
+pub(super) fn reveal(text: &str) -> Result<(), String> {
+    match parse(text).ok_or("请输入有效的文件名、Windows 路径或 Linux 路径。")? {
+        Location::Absolute(path) => absolute(&path),
+        Location::Relative(path) => relative(&path),
+        Location::Linux(path) => {
+            if let Some(distro) = default_distribution() {
+                let target = PathBuf::from(format!(
+                    r"\\wsl.localhost\{distro}{}",
+                    path.replace('/', "\\")
+                ));
+                if target.exists() {
+                    return reveal_path(&target);
+                }
+                let legacy = PathBuf::from(format!(r"\\wsl$\{distro}{}", path.replace('/', "\\")));
+                if legacy.exists() {
+                    return reveal_path(&legacy);
+                }
+                if let Some(root) = [target, legacy]
+                    .into_iter()
+                    .find(|root| root.ancestors().any(Path::is_dir))
+                {
+                    return absolute(&root);
+                }
+            }
+            relative(path.trim_start_matches('/'))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,34 +355,5 @@ mod tests {
         assert_eq!(find(), Some(file));
         std::fs::write(dir.join("report-draft.pdf"), []).unwrap();
         assert_eq!(find(), None);
-    }
-}
-
-pub(super) fn reveal(text: &str) -> Result<(), String> {
-    match parse(text).ok_or("请输入有效的文件名、Windows 路径或 Linux 路径。")? {
-        Location::Absolute(path) => absolute(&path),
-        Location::Relative(path) => relative(&path),
-        Location::Linux(path) => {
-            if let Some(distro) = default_distribution() {
-                let target = PathBuf::from(format!(
-                    r"\\wsl.localhost\{distro}{}",
-                    path.replace('/', "\\")
-                ));
-                if target.exists() {
-                    return reveal_path(&target);
-                }
-                let legacy = PathBuf::from(format!(r"\\wsl$\{distro}{}", path.replace('/', "\\")));
-                if legacy.exists() {
-                    return reveal_path(&legacy);
-                }
-                if let Some(root) = [target, legacy]
-                    .into_iter()
-                    .find(|root| root.ancestors().any(Path::is_dir))
-                {
-                    return absolute(&root);
-                }
-            }
-            relative(path.trim_start_matches('/'))
-        }
     }
 }

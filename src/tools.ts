@@ -1,7 +1,7 @@
 import { applyEdits, format, parseTree, type ParseError } from 'jsonc-parser';
 import { calculate, looksLikeCalculation } from './calculator';
 
-export type ToolId = 'json' | 'time' | 'base64' | 'url' | 'hex' | 'translate' | 'aes' | 'ocr' | 'calculate';
+type ToolId = 'json' | 'time' | 'base64' | 'url' | 'hex' | 'translate' | 'aes' | 'ocr' | 'calculate';
 export type Tool = { id: ToolId; title: string; detail: string; glyph: string };
 
 export const tools: Record<ToolId, Tool> = {

@@ -1,8 +1,5 @@
 use arboard::{Clipboard, ImageData};
-use image::{
-    codecs::png::{PngDecoder, PngEncoder},
-    ColorType, DynamicImage, ImageDecoder, ImageEncoder, RgbaImage,
-};
+use image::{codecs::png::PngDecoder, DynamicImage, ImageDecoder, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
@@ -10,8 +7,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{
-    ipc::{InvokeBody, Request, Response},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow,
+    http::{self, header, Method, StatusCode},
+    ipc::{InvokeBody, Request},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, UriSchemeContext,
+    UriSchemeResponder, WebviewWindow, Wry,
 };
 
 #[derive(Default)]
@@ -21,6 +20,7 @@ pub struct CaptureState(Mutex<Session>);
 struct Session {
     generation: u32,
     active: bool,
+    copied: bool,
     frame: Option<Arc<Frame>>,
 }
 
@@ -28,9 +28,10 @@ struct Frame {
     info: CaptureInfo,
     x: i32,
     y: i32,
-    image: RgbaImage,
-    preview: Vec<u8>,
+    bmp: Vec<u8>,
 }
+
+const BMP_HEADER_SIZE: usize = 54;
 
 #[derive(Clone, Copy, Serialize)]
 pub struct CaptureInfo {
@@ -66,10 +67,18 @@ pub fn request_capture(app: &AppHandle) {
             return;
         }
         session.active = true;
+        session.copied = false;
         session.generation = session.generation.wrapping_add(1);
         session.generation
     };
     let panel_was_visible = app.get_webview_window("main").is_some_and(|window| {
+        if !window.is_visible().unwrap_or(false) {
+            return false;
+        }
+        let _ = window.hide();
+        true
+    });
+    let capture_was_visible = app.get_webview_window("capture").is_some_and(|window| {
         if !window.is_visible().unwrap_or(false) {
             return false;
         }
@@ -85,8 +94,8 @@ pub fn request_capture(app: &AppHandle) {
     };
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if panel_was_visible {
-            // Wait for the compositor to apply the panel hide before sampling the desktop.
+        if panel_was_visible || capture_was_visible {
+            // Wait for the compositor to apply the hide before sampling the desktop.
             unsafe {
                 let _ = windows::Win32::Graphics::Dwm::DwmFlush();
             }
@@ -126,48 +135,74 @@ pub fn request_capture(app: &AppHandle) {
 }
 
 fn capture_frame(info: CaptureInfo, x: i32, y: i32) -> Result<Frame, String> {
-    let image = capture_pixels(x, y, info.width, info.height)?;
-    // Keep the original pixels for the clipboard. Only the selection preview is scaled.
-    let resized;
-    let preview_image = if info.width > 2560 || info.height > 2560 {
-        let ratio = 2560.0 / f64::from(info.width.max(info.height));
-        resized = image::imageops::resize(
-            &image,
-            (f64::from(info.width) * ratio).round() as u32,
-            (f64::from(info.height) * ratio).round() as u32,
-            image::imageops::FilterType::Triangle,
-        );
-        &resized
-    } else {
-        &image
-    };
-    let mut preview = Vec::new();
-    PngEncoder::new(&mut preview)
-        .write_image(
-            preview_image.as_raw(),
-            preview_image.width(),
-            preview_image.height(),
-            ColorType::Rgba8.into(),
-        )
-        .map_err(|_| "无法生成截图预览。")?;
     Ok(Frame {
         info,
         x,
         y,
-        image,
-        preview,
+        bmp: capture_bmp(x, y, info.width, info.height)?,
     })
 }
 
-fn capture_pixels(x: i32, y: i32, width: u32, height: u32) -> Result<RgbaImage, String> {
+fn preview_bmp(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    // A top-down 32-bit BMP can use the DIB's BGRX rows verbatim.
+    let mut header = [0; BMP_HEADER_SIZE];
+    let size = BMP_HEADER_SIZE + pixels.len();
+    header[..2].copy_from_slice(b"BM");
+    header[2..6].copy_from_slice(&(size as u32).to_le_bytes());
+    header[10..14].copy_from_slice(&(BMP_HEADER_SIZE as u32).to_le_bytes());
+    header[14..18].copy_from_slice(&40u32.to_le_bytes());
+    header[18..22].copy_from_slice(&width.to_le_bytes());
+    header[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes());
+    header[26..28].copy_from_slice(&1u16.to_le_bytes());
+    header[28..30].copy_from_slice(&32u16.to_le_bytes());
+    let mut bmp = Vec::with_capacity(size);
+    bmp.extend_from_slice(&header);
+    bmp.extend_from_slice(pixels);
+    bmp
+}
+
+pub fn preview_protocol(
+    ctx: UriSchemeContext<'_, Wry>,
+    request: http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let frame = request
+        .uri()
+        .path()
+        .strip_prefix('/')
+        .and_then(|path| path.strip_suffix(".bmp"))
+        .filter(|_| ctx.webview_label() == "capture" && request.method() == Method::GET)
+        .and_then(|generation| generation.parse::<u32>().ok())
+        .and_then(|generation| {
+            ctx.app_handle()
+                .state::<CaptureState>()
+                .frame(generation)
+                .ok()
+        });
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, body) = frame.map_or_else(
+            || (StatusCode::NOT_FOUND, Vec::new()),
+            |frame| (StatusCode::OK, frame.bmp.clone()),
+        );
+        responder.respond(
+            http::Response::builder()
+                .status(status)
+                .header(header::CONTENT_TYPE, "image/bmp")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(body)
+                .expect("valid local capture response"),
+        );
+    });
+}
+
+fn capture_bmp(x: i32, y: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
     use windows::Win32::Graphics::Gdi::*;
     let len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|pixels| pixels.checked_mul(4))
         .filter(|size| *size > 0 && *size <= 256 * 1024 * 1024)
         .ok_or("屏幕尺寸超出截图范围。")?;
-    // Capture to a top-down 32-bit Windows DIB and convert BGRA bytes to opaque RGBA.
-    let mut pixels = unsafe {
+    unsafe {
         let screen = GetDC(None);
         if screen.is_invalid() {
             return Err("无法读取桌面画面。".into());
@@ -221,7 +256,11 @@ fn capture_pixels(x: i32, y: i32, width: u32, height: u32) -> Result<RgbaImage, 
                 if !GdiFlush().as_bool() {
                     return Err("无法读取截取的屏幕画面。");
                 }
-                Ok(std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec())
+                Ok(preview_bmp(
+                    width,
+                    height,
+                    std::slice::from_raw_parts(bits.cast::<u8>(), len),
+                ))
             });
             if !old.is_invalid() {
                 SelectObject(memory, old);
@@ -231,13 +270,8 @@ fn capture_pixels(x: i32, y: i32, width: u32, height: u32) -> Result<RgbaImage, 
         });
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
-        result?
-    };
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-        pixel[3] = 255;
+        result.map_err(str::to_owned)
     }
-    RgbaImage::from_raw(width, height, pixels).ok_or_else(|| "截图像素数据无效。".into())
 }
 
 impl CaptureState {
@@ -267,18 +301,6 @@ pub fn capture_info(window: WebviewWindow, state: State<'_, CaptureState>) -> Op
 }
 
 #[tauri::command]
-pub fn capture_preview(
-    window: WebviewWindow,
-    state: State<'_, CaptureState>,
-    generation: u32,
-) -> Result<Response, String> {
-    if window.label() != "capture" {
-        return Err("截图窗口不可用。".into());
-    }
-    Ok(Response::new(state.frame(generation)?.preview.clone()))
-}
-
-#[tauri::command]
 pub fn show_capture(
     window: WebviewWindow,
     state: State<'_, CaptureState>,
@@ -288,6 +310,10 @@ pub fn show_capture(
         return Err("截图窗口不可用。".into());
     }
     let frame = state.frame(generation)?;
+    window.set_focusable(true).map_err(|e| e.to_string())?;
+    window
+        .set_ignore_cursor_events(false)
+        .map_err(|e| e.to_string())?;
     window
         .set_position(PhysicalPosition::new(frame.x, frame.y))
         .map_err(|e| e.to_string())?;
@@ -300,15 +326,102 @@ pub fn show_capture(
 
 pub fn clear_capture(app: &AppHandle, generation: Option<u32>) {
     let state = app.state::<CaptureState>();
-    if let Ok(mut session) = state.0.lock() {
+    let generation = {
+        let Ok(mut session) = state.0.lock() else {
+            return;
+        };
         if generation.is_some_and(|generation| session.generation != generation) {
             return;
         }
         session.active = false;
+        session.copied = false;
         session.frame = None;
-    }
+        session.generation
+    };
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.hide();
+        let _ = app.emit_to("capture", "capture-parked", generation);
+    }
+}
+
+#[tauri::command]
+pub fn show_capture_feedback(
+    window: WebviewWindow,
+    state: State<'_, CaptureState>,
+    generation: u32,
+) -> Result<(), String> {
+    if window.label() != "capture" {
+        return Err("截图窗口不可用。".into());
+    }
+    {
+        let mut session = state.0.lock().map_err(|_| "无法读取截图状态。")?;
+        if !session.active || !session.copied || session.generation != generation {
+            return Err("截图会话已结束。".into());
+        }
+        session.active = false;
+        session.copied = false;
+        session.frame = None;
+    }
+    let place = || {
+        let monitor = window
+            .current_monitor()
+            .map_err(|e| e.to_string())?
+            .ok_or("找不到截图屏幕。")?;
+        let work = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let size = PhysicalSize::new(
+            (212.0 * scale).round() as u32,
+            (42.0 * scale).round() as u32,
+        );
+        window.hide().map_err(|e| e.to_string())?;
+        window.set_focusable(false).map_err(|e| e.to_string())?;
+        window
+            .set_ignore_cursor_events(true)
+            .map_err(|e| e.to_string())?;
+        window.set_size(size).map_err(|e| e.to_string())?;
+        window
+            .set_position(PhysicalPosition::new(
+                work.position.x + (work.size.width.saturating_sub(size.width) / 2) as i32,
+                work.position.y + (24.0 * scale).round() as i32,
+            ))
+            .map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())
+    };
+    if place().is_err() {
+        clear_capture(window.app_handle(), Some(generation));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_capture_feedback(
+    window: WebviewWindow,
+    state: State<'_, CaptureState>,
+    generation: u32,
+) {
+    if window.label() != "capture" {
+        return;
+    }
+    if state
+        .0
+        .lock()
+        .is_ok_and(|session| !session.active && session.generation == generation)
+    {
+        clear_capture(window.app_handle(), Some(generation));
+    }
+}
+
+#[tauri::command]
+pub fn retire_capture(window: WebviewWindow, state: State<'_, CaptureState>, generation: u32) {
+    if window.label() != "capture" {
+        return;
+    }
+    if state
+        .0
+        .lock()
+        .is_ok_and(|session| !session.active && session.generation == generation)
+        && !window.is_visible().unwrap_or(true)
+    {
         let _ = window.destroy();
     }
 }
@@ -326,21 +439,40 @@ pub fn cancel_capture(app: AppHandle, generation: u32, error: Option<String>) {
 }
 
 fn render_selection(
-    frame: &RgbaImage,
+    frame: &Frame,
     selection: Selection,
     marks: &[u8],
 ) -> Result<RgbaImage, String> {
     let width = selection
         .width
-        .min(frame.width().saturating_sub(selection.x));
+        .min(frame.info.width.saturating_sub(selection.x));
     let height = selection
         .height
-        .min(frame.height().saturating_sub(selection.y));
+        .min(frame.info.height.saturating_sub(selection.y));
     if width == 0 || height == 0 {
         return Err("请拖动选择有效的截图区域。".into());
     }
-    let mut selected =
-        image::imageops::crop_imm(frame, selection.x, selection.y, width, height).to_image();
+    let mut selected = RgbaImage::new(width, height);
+    let stride = frame.info.width as usize * 4;
+    let crop_stride = width as usize * 4;
+    let start = BMP_HEADER_SIZE + selection.y as usize * stride + selection.x as usize * 4;
+    for (row, target) in selected
+        .as_flat_samples_mut()
+        .samples
+        .chunks_exact_mut(crop_stride)
+        .enumerate()
+    {
+        let offset = start + row * stride;
+        let source = &frame.bmp[offset..offset + crop_stride];
+        for (pixel, &[b, g, r, _]) in target
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(source.as_chunks::<4>().0)
+        {
+            *pixel = [r, g, b, 255];
+        }
+    }
     if !marks.is_empty() {
         let mut limits = image::Limits::default();
         limits.max_image_width = Some(width);
@@ -368,7 +500,7 @@ pub async fn copy_capture(
         return Err("截图窗口不可用。".into());
     }
     let (metadata, marks) = match request.body() {
-        InvokeBody::Json(metadata) => (serde_json::from_value(metadata.clone()), Vec::new()),
+        InvokeBody::Json(metadata) => (CopyCapture::deserialize(metadata), Vec::new()),
         InvokeBody::Raw(marks) => {
             if marks.len() > 32 * 1024 * 1024 {
                 return Err("截图标注文件过大。".into());
@@ -387,11 +519,10 @@ pub async fn copy_capture(
     } = metadata.map_err(|_| "截图选区无效。")?;
     let frame = state.frame(generation)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let selected = render_selection(&frame.image, selection, &marks)?;
-        let app = window.app_handle();
-        let state = app.state::<CaptureState>();
-        let session = state.0.lock().map_err(|_| "无法读取截图状态。")?;
-        if !session.active || session.generation != generation {
+        let selected = render_selection(&frame, selection, &marks)?;
+        let state = window.app_handle().state::<CaptureState>();
+        let mut session = state.0.lock().map_err(|_| "无法读取截图状态。")?;
+        if !session.active || session.copied || session.generation != generation {
             return Err("截图会话已结束。".into());
         }
         Clipboard::new()
@@ -403,8 +534,7 @@ pub async fn copy_capture(
                 })
             })
             .map_err(|e| format!("无法将截图复制到剪贴板：{e}"))?;
-        drop(session);
-        clear_capture(app, Some(generation));
+        session.copied = true;
         Ok(())
     })
     .await
@@ -414,11 +544,21 @@ pub async fn copy_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::Rgba;
+    use image::{codecs::png::PngEncoder, ColorType, ImageEncoder, Rgba};
 
     #[test]
     fn composites_annotations_at_the_original_crop_size() {
-        let frame = RgbaImage::from_fn(4, 4, |x, y| Rgba([x as u8, y as u8, 80, 255]));
+        let dib = RgbaImage::from_fn(4, 4, |x, y| Rgba([80, y as u8, x as u8, 0]));
+        let frame = Frame {
+            info: CaptureInfo {
+                generation: 1,
+                width: 4,
+                height: 4,
+            },
+            x: 0,
+            y: 0,
+            bmp: preview_bmp(4, 4, dib.as_raw()),
+        };
         let mut marks = RgbaImage::new(2, 2);
         let red = Rgba([255, 69, 58, 255]);
         marks.put_pixel(1, 0, red);
@@ -439,9 +579,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(crop.dimensions(), (2, 2));
-        assert_eq!(crop.get_pixel(0, 0), frame.get_pixel(1, 1));
+        assert_eq!(crop.get_pixel(0, 0), &Rgba([1, 1, 80, 255]));
         assert_eq!(crop.get_pixel(1, 0), &red);
-        assert_eq!(crop.get_pixel(1, 1), frame.get_pixel(2, 2));
+        assert_eq!(crop.get_pixel(1, 1), &Rgba([2, 2, 80, 255]));
         assert!(render_selection(
             &frame,
             Selection {

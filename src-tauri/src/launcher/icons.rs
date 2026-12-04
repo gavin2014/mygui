@@ -82,10 +82,11 @@ fn encode_bitmap(bitmap: HBITMAP) -> Option<String> {
         let _ = DeleteDC(dc);
         rows
     };
-    if rows != height || pixels.chunks_exact(4).all(|pixel| pixel[3] == 0) {
+    let (pixels_bgra, _) = pixels.as_chunks_mut::<4>();
+    if rows != height || pixels_bgra.iter().all(|pixel| pixel[3] == 0) {
         return None;
     }
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels_bgra {
         pixel.swap(0, 2);
         // Shell bitmaps use premultiplied alpha. PNG stores straight alpha.
         let alpha = u16::from(pixel[3]);

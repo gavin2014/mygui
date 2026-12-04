@@ -91,6 +91,7 @@ fn resize_panel(window: WebviewWindow, height: u32) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("capture-preview", capture::preview_protocol)
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_panel(app)
         }))
@@ -190,8 +191,10 @@ fn main() {
             launcher::reveal_location,
             capture::begin_capture,
             capture::capture_info,
-            capture::capture_preview,
             capture::show_capture,
+            capture::show_capture_feedback,
+            capture::hide_capture_feedback,
+            capture::retire_capture,
             capture::cancel_capture,
             capture::copy_capture,
             settings::get_settings,
