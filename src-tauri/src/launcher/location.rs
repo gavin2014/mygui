@@ -1,4 +1,7 @@
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::{
+    collections::HashSet,
+    path::{Component, Path, PathBuf, Prefix},
+};
 use windows::{
     core::{w, GUID, PCWSTR},
     Win32::{
@@ -11,7 +14,7 @@ use windows::{
     },
 };
 
-use super::{reveal_path, search, search_in_explorer, shell_string, wide};
+use super::{search, shell_string, wide};
 
 const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
 
@@ -229,93 +232,84 @@ fn scoped_matches(base: &Path, tail: &[&str], budget: &mut usize) -> Vec<(u16, P
     candidates
 }
 
-fn unique_best(mut candidates: Vec<(u16, PathBuf)>) -> Option<PathBuf> {
-    candidates.sort_unstable();
-    candidates.dedup();
-    let (score, first) = candidates.first()?;
-    if candidates.get(1).is_some_and(|(other, _)| other == score) {
-        return None;
-    }
-    Some(first.clone())
-}
-
-fn absolute(path: &Path) -> Result<(), String> {
+fn absolute(path: PathBuf) -> Vec<(u16, PathBuf)> {
     if path.exists() {
-        return reveal_path(path);
+        return vec![(0, path)];
     }
     let Some(parent) = path.ancestors().skip(1).find(|part| part.is_dir()) else {
-        return Err("找不到该路径的盘符、共享目录或上级文件夹。".into());
+        return Vec::new();
     };
-    let rest = path.strip_prefix(parent).unwrap_or(path).to_string_lossy();
+    let rest = path.strip_prefix(parent).unwrap_or(&path).to_string_lossy();
     let tail = parts(&rest);
     if tail.is_empty() || tail.len() > 32 || tail.iter().any(|part| !valid_parts(part)) {
-        return Err("找不到该路径。".into());
+        return Vec::new();
     }
-    if let Some(match_path) = unique_best(scoped_matches(parent, &tail, &mut 768)) {
-        return reveal_path(&match_path);
-    }
-    search_in_explorer(&tail, Some(parent))
+    scoped_matches(parent, &tail, &mut 768)
 }
 
-fn relative(path: &str) -> Result<(), String> {
+fn relative(path: &str) -> Vec<(u16, PathBuf)> {
     let tail = parts(path);
     if tail.is_empty() || tail.len() > 32 {
-        return Err("请输入文件名或路径。".into());
+        return Vec::new();
     }
     let roots = common_roots();
-    let mut exact: Vec<_> = roots
+    let exact: Vec<_> = roots
         .iter()
         .map(|root| root.join(path))
         .filter(|path| path.exists())
+        .map(|path| (0, path))
         .collect();
-    exact.sort_unstable();
-    exact.dedup();
-    if let [only] = exact.as_slice() {
-        return reveal_path(only);
-    }
-    if exact.len() > 1 {
-        return search_in_explorer(&tail, None);
+    if !exact.is_empty() {
+        return exact;
     }
 
     let mut budget = 1536;
     let mut matches = Vec::new();
-    for root in &roots {
-        matches.extend(scoped_matches(root, &tail, &mut budget));
-    }
-    matches.extend(search::indexed_locations(&tail));
-    if let Some(path) = unique_best(matches) {
-        return reveal_path(&path);
-    }
-    search_in_explorer(&tail, None)
-}
-
-pub(super) fn reveal(text: &str) -> Result<(), String> {
-    match parse(text).ok_or("请输入有效的文件名、Windows 路径或 Linux 路径。")? {
-        Location::Absolute(path) => absolute(&path),
-        Location::Relative(path) => relative(&path),
-        Location::Linux(path) => {
-            if let Some(distro) = default_distribution() {
-                let target = PathBuf::from(format!(
-                    r"\\wsl.localhost\{distro}{}",
-                    path.replace('/', "\\")
-                ));
-                if target.exists() {
-                    return reveal_path(&target);
-                }
-                let legacy = PathBuf::from(format!(r"\\wsl$\{distro}{}", path.replace('/', "\\")));
-                if legacy.exists() {
-                    return reveal_path(&legacy);
-                }
-                if let Some(root) = [target, legacy]
-                    .into_iter()
-                    .find(|root| root.ancestors().any(Path::is_dir))
-                {
-                    return absolute(&root);
-                }
-            }
-            relative(path.trim_start_matches('/'))
+    // Bare words (for example, an app name) only match actual names. Filename
+    // extensions and path separators express an intent to search for files.
+    let fuzzy = path.contains('\\') || Path::new(path).extension().is_some();
+    if fuzzy {
+        for root in &roots {
+            matches.extend(scoped_matches(root, &tail, &mut budget));
         }
     }
+    if matches.iter().all(|(rank, _)| *rank > 0) {
+        matches.extend(search::indexed_locations(&tail, fuzzy));
+    }
+    matches
+}
+
+pub(super) fn find(text: &str) -> Vec<PathBuf> {
+    let Some(location) = parse(text) else {
+        return Vec::new();
+    };
+    let mut candidates = match location {
+        Location::Absolute(path) => absolute(path),
+        Location::Relative(path) => relative(&path),
+        Location::Linux(path) => linux(&path),
+    };
+    candidates.sort_unstable();
+    let mut seen = HashSet::new();
+    candidates
+        .into_iter()
+        .map(|(_, path)| path)
+        .filter(|path| seen.insert(path.clone()))
+        .take(6)
+        .collect()
+}
+
+fn linux(path: &str) -> Vec<(u16, PathBuf)> {
+    if let Some(distro) = default_distribution() {
+        let suffix = path.replace('/', "\\");
+        for host in ["wsl.localhost", "wsl$"] {
+            let target = PathBuf::from(format!(r"\\{host}\{distro}{suffix}"));
+            let matches = absolute(target);
+            if !matches.is_empty() {
+                return matches;
+            }
+        }
+    }
+    relative(path.trim_start_matches('/'))
 }
 
 #[cfg(test)]
@@ -345,15 +339,16 @@ mod tests {
     }
 
     #[test]
-    fn resolves_partial_components_and_keeps_ties_ambiguous() {
+    fn finds_concrete_paths_for_partial_components() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("Project Files");
         std::fs::create_dir(&dir).unwrap();
         let file = dir.join("report-final.pdf");
         std::fs::write(&file, []).unwrap();
-        let find = || unique_best(scoped_matches(root.path(), &["proj", "report"], &mut 64));
-        assert_eq!(find(), Some(file));
-        std::fs::write(dir.join("report-draft.pdf"), []).unwrap();
-        assert_eq!(find(), None);
+        let find = || absolute(root.path().join("proj/report"));
+        assert_eq!(find(), vec![(2, file.clone())]);
+        let draft = dir.join("report-draft.pdf");
+        std::fs::write(&draft, []).unwrap();
+        assert_eq!(find(), vec![(2, draft), (2, file)]);
     }
 }

@@ -67,6 +67,14 @@ impl ApplicationNames {
                 &["windowsterminal", "terminal", "终端", "wt"]
             }
             "命令提示符" | "commandprompt" => &["命令提示符", "commandprompt", "cmd"],
+            "远程桌面连接" | "remotedesktopconnection" | "mstsc" => &[
+                "远程",
+                "远程桌面",
+                "远程桌面连接",
+                "remotedesktopconnection",
+                "rdp",
+                "mstsc",
+            ],
             "微信" | "wechat" | "weixin" => &["微信", "wechat", "weixin", "wx"],
             "企业微信" | "wecom" => &["企业微信", "wecom", "wxwork"],
             "钉钉" | "dingtalk" => &["钉钉", "dingtalk", "dingding", "dd"],
@@ -176,5 +184,9 @@ mod tests {
         assert_eq!(chrome.rank(&AppQuery::new("chorme")), Some(5));
         assert_eq!(chrome.rank(&AppQuery::new("谷歌浏览器")), Some(1));
         assert_eq!(chrome.rank(&AppQuery::new("unrelated")), None);
+        for name in ["远程桌面连接", "Remote Desktop Connection"] {
+            let remote = ApplicationNames::new(name, "mstsc.exe");
+            assert_eq!(remote.rank(&AppQuery::new("远程")), Some(1));
+        }
     }
 }

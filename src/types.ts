@@ -1,4 +1,9 @@
-export type Preferences = {
+export type PanelAppearance = {
+  panelTheme: 'dark' | 'mint' | 'blue' | 'warm';
+  panelTransparency: number;
+};
+
+export type Preferences = PanelAppearance & {
   launchAtLogin: boolean;
   panelShortcut: string;
   pinShortcut: string;

@@ -3,6 +3,7 @@
 mod capture;
 mod launcher;
 mod ocr;
+mod panel;
 mod pin;
 #[cfg(windows)]
 mod power;
@@ -10,6 +11,7 @@ mod settings;
 mod startup;
 mod translation;
 mod updates;
+mod window_drag;
 
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Emitter, Manager, PhysicalPosition,
@@ -36,16 +38,18 @@ fn tool_window(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
 
 fn show_panel(app: &AppHandle) {
     capture::clear_capture(app, None);
-    launcher::refresh_on_show(app);
+    launcher::refresh_catalog(app);
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     if !window.is_visible().unwrap_or(false) {
-        if let (Some(monitor), Ok(size)) = (pin::active_monitor(app), window.outer_size()) {
-            let area = monitor.work_area();
-            let x = area.position.x + area.size.width.saturating_sub(size.width) as i32 / 2;
-            let y = area.position.y + area.size.height.saturating_sub(size.height) as i32 / 3;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
+        if !panel::keeps_position(&window) {
+            if let (Some(monitor), Ok(size)) = (pin::active_monitor(app), window.outer_size()) {
+                let area = monitor.work_area();
+                let x = area.position.x + area.size.width.saturating_sub(size.width) as i32 / 2;
+                let y = area.position.y + area.size.height.saturating_sub(size.height) as i32 / 3;
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+            }
         }
         let _ = window.show();
     }
@@ -56,38 +60,6 @@ fn show_panel(app: &AppHandle) {
 #[tauri::command]
 fn hide_panel(window: WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn resize_panel(window: WebviewWindow, height: u32) -> Result<(), String> {
-    if window.label() != "main" {
-        return Ok(());
-    }
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let max = window
-        .current_monitor()
-        .ok()
-        .flatten()
-        .map(|monitor| {
-            let work = monitor.work_area();
-            let top = window
-                .outer_position()
-                .map_or(work.position.y, |pos| pos.y.max(work.position.y));
-            let space =
-                (i64::from(work.position.y) + i64::from(work.size.height) - i64::from(top)).max(0);
-            ((space as f64 / scale) as u32)
-                .saturating_sub(12)
-                .clamp(75, 640)
-        })
-        .unwrap_or(600);
-    let size = window.inner_size().map_err(|e| e.to_string())?;
-    let height = (f64::from(height.clamp(75, max)) * scale).ceil() as u32;
-    if size.height != height {
-        window
-            .set_size(tauri::PhysicalSize::new(size.width, height))
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 fn main() {
@@ -128,7 +100,8 @@ fn main() {
             app.manage(launcher::LauncherState::load(app.handle()));
             launcher::track_foreground();
             // The panel reads settings when its WebView loads.
-            tool_window(app.handle(), "main")?;
+            panel::track_manual_layout(&tool_window(app.handle(), "main")?)?;
+            launcher::refresh_catalog(app.handle());
             let menu = MenuBuilder::new(app)
                 .text("open", "打开面板")
                 .text("pin", "贴住剪贴板")
@@ -192,11 +165,14 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             hide_panel,
-            resize_panel,
+            panel::resize_panel,
+            panel::drag_panel,
             launcher::find_applications,
             launcher::application_icons,
             launcher::open_application,
-            launcher::reveal_location,
+            launcher::reveal_application,
+            launcher::find_locations,
+            launcher::open_location,
             capture::begin_capture,
             capture::capture_info,
             capture::show_capture,

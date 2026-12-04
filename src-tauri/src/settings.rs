@@ -8,10 +8,23 @@ use crate::{
     translation::{translation_endpoint, TranslationProvider},
 };
 
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum PanelTheme {
+    Mint,
+    Blue,
+    Warm,
+    #[default]
+    #[serde(other)]
+    Dark,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub launch_at_login: bool,
+    panel_theme: PanelTheme,
+    pub panel_transparency: u8,
     pub panel_shortcut: String,
     pub pin_shortcut: String,
     pub capture_shortcut: String,
@@ -26,6 +39,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             launch_at_login: true,
+            panel_theme: PanelTheme::default(),
+            panel_transparency: 24,
             panel_shortcut: "Alt+X".into(),
             pin_shortcut: "F3".into(),
             capture_shortcut: "Ctrl+Shift+A".into(),
@@ -80,6 +95,7 @@ impl SettingsState {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Preferences::default(),
             Err(error) => return Err(format!("无法读取设置：{error}")),
         };
+        settings.panel_transparency = settings.panel_transparency.min(55);
         settings.translation_provider = Some(settings.provider());
         let startup_error = startup::set_enabled(app, settings.launch_at_login).err();
         let mut registered = [None; 3];
@@ -152,6 +168,7 @@ pub fn save_settings(
     state: State<'_, SettingsState>,
     mut settings: Preferences,
 ) -> Result<Snapshot, String> {
+    settings.panel_transparency = settings.panel_transparency.min(55);
     settings.translation_provider = Some(settings.provider());
     settings.my_memory_email = settings.my_memory_email.trim().to_owned();
     let mut data = state.data.lock().map_err(|e| e.to_string())?;
@@ -247,6 +264,8 @@ mod tests {
         let existing: Preferences = serde_json::from_str(r#"{"panelShortcut":"Alt+K"}"#).unwrap();
         assert!(existing.launch_at_login);
         assert_eq!(existing.panel_shortcut, "Alt+K");
+        assert_eq!(existing.panel_transparency, 24);
+        assert!(matches!(existing.panel_theme, PanelTheme::Dark));
 
         let disabled: Preferences = serde_json::from_str(r#"{"launchAtLogin":false}"#).unwrap();
         let saved = serde_json::to_string(&disabled).unwrap();
@@ -255,5 +274,17 @@ mod tests {
                 .unwrap()
                 .launch_at_login
         );
+    }
+
+    #[test]
+    fn panel_appearance_round_trips_and_unknown_theme_uses_default() {
+        let preferences: Preferences =
+            serde_json::from_str(r#"{"panelTheme":"blue","panelTransparency":40}"#).unwrap();
+        let saved = serde_json::to_string(&preferences).unwrap();
+        let restored: Preferences = serde_json::from_str(&saved).unwrap();
+        assert!(matches!(restored.panel_theme, PanelTheme::Blue));
+        assert_eq!(restored.panel_transparency, 40);
+        let unknown: Preferences = serde_json::from_str(r#"{"panelTheme":"future"}"#).unwrap();
+        assert!(matches!(unknown.panel_theme, PanelTheme::Dark));
     }
 }

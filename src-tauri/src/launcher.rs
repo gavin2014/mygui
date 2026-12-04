@@ -10,10 +10,12 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 use windows::{
     core::{w, PCWSTR, PWSTR},
     Win32::{
+        Foundation::ERROR_INSUFFICIENT_BUFFER,
+        Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily},
         System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED},
         UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
     },
@@ -119,15 +121,33 @@ pub struct AppMatch {
 pub struct LauncherState {
     applications: Mutex<Option<(Instant, Vec<Application>)>>,
     icons: Mutex<HashMap<String, Option<String>>>,
-    refresh: AtomicBool,
+    refreshing: AtomicBool,
     history: Mutex<HashMap<String, u64>>,
     history_path: Option<PathBuf>,
 }
 
-pub(crate) fn refresh_on_show(app: &AppHandle) {
-    if let Some(state) = app.try_state::<LauncherState>() {
-        state.refresh.store(true, Ordering::Relaxed);
+pub(crate) fn refresh_catalog(app: &AppHandle) {
+    let Some(state) = app.try_state::<LauncherState>() else {
+        return;
+    };
+    let is_fresh = state.applications.lock().is_ok_and(|cache| {
+        cache
+            .as_ref()
+            .is_some_and(|(time, _)| time.elapsed() < Duration::from_secs(5))
+    });
+    if is_fresh || state.refreshing.swap(true, Ordering::AcqRel) {
+        return;
     }
+    let app = app.clone();
+    spawn_blocking(move || {
+        let state = app.state::<LauncherState>();
+        let applications = build_catalog();
+        if let Ok(mut cache) = state.applications.lock() {
+            *cache = Some((Instant::now(), applications));
+        }
+        state.refreshing.store(false, Ordering::Release);
+        let _ = app.emit_to("main", "application-catalog-updated", ());
+    });
 }
 
 pub(crate) use catalog::track_foreground;
@@ -150,12 +170,61 @@ fn read_applications() -> windows::core::Result<Vec<Application>> {
                 continue;
             };
             if !name.is_empty() && !target.is_empty() {
-                let identity = target.to_lowercase();
-                applications.push(Application::new(&name, target, None, identity));
+                // Windows exposes a localized AppsFolder entry and a separate mstsc shortcut.
+                let executable = if target.eq_ignore_ascii_case("Microsoft.Windows.RemoteDesktop") {
+                    std::env::var_os("SystemRoot").and_then(|root| {
+                        PathBuf::from(root)
+                            .join(r"System32\mstsc.exe")
+                            .into_os_string()
+                            .into_string()
+                            .ok()
+                    })
+                } else {
+                    None
+                };
+                let identity = executable.as_deref().unwrap_or(&target).to_lowercase();
+                applications.push(Application::new(&name, target, executable, identity));
             }
         }
         Ok(applications)
     }
+}
+
+fn build_catalog() -> Vec<Application> {
+    let mut apps = read_applications().unwrap_or_default();
+    let mut by_label: HashMap<_, _> = apps
+        .iter()
+        .enumerate()
+        .map(|(index, app)| (app.name.to_lowercase(), index))
+        .collect();
+    for shortcut in catalog::shortcut_apps() {
+        let name = shortcut.name.to_lowercase();
+        if let Some(&index) = by_label.get(&name) {
+            let app = &mut apps[index];
+            if app.executable.is_none() && shortcut.executable.is_some() {
+                *app = Application::new(
+                    &app.name,
+                    app.target.clone(),
+                    shortcut.executable,
+                    shortcut.identity,
+                );
+                continue;
+            }
+            if app.identity == shortcut.identity {
+                continue;
+            }
+        } else {
+            by_label.insert(name, apps.len());
+        }
+        apps.push(shortcut);
+    }
+    let known: HashSet<_> = apps.iter().map(|app| app.identity.clone()).collect();
+    apps.extend(
+        catalog::running_apps()
+            .into_iter()
+            .filter(|app| !known.contains(&app.identity)),
+    );
+    apps
 }
 
 impl LauncherState {
@@ -186,6 +255,16 @@ impl LauncherState {
         Some((app.shell_path(), app.identity.clone()))
     }
 
+    fn app_location(&self, target: &str) -> Option<(Option<String>, String)> {
+        let cache = self.applications.lock().ok()?;
+        let app = cache
+            .as_ref()?
+            .1
+            .iter()
+            .find(|entry| entry.target == target)?;
+        Some((app.executable.clone(), app.shell_path()))
+    }
+
     fn record_launch(&self, identity: String) {
         if let Ok(mut history) = self.history.lock() {
             history.insert(identity, catalog::now());
@@ -209,51 +288,9 @@ impl LauncherState {
     }
 
     fn find_apps(&self, query: &str) -> Vec<AppMatch> {
-        let Ok(mut cache) = self.applications.lock() else {
+        let Ok(cache) = self.applications.lock() else {
             return Vec::new();
         };
-        let refresh = self.refresh.swap(false, Ordering::Relaxed);
-        if refresh
-            || cache
-                .as_ref()
-                .is_none_or(|(time, _)| time.elapsed() > Duration::from_secs(10))
-        {
-            let mut apps = read_applications().unwrap_or_default();
-            let mut by_label: HashMap<_, _> = apps
-                .iter()
-                .enumerate()
-                .map(|(i, app)| (app.name.to_lowercase(), i))
-                .collect();
-            for shortcut in catalog::shortcut_apps() {
-                let name = shortcut.name.to_lowercase();
-                if let Some(&index) = by_label.get(&name) {
-                    let app = &mut apps[index];
-                    if app.executable.is_none() && shortcut.executable.is_some() {
-                        *app = Application::new(
-                            &app.name,
-                            app.target.clone(),
-                            shortcut.executable.clone(),
-                            shortcut.identity.clone(),
-                        );
-                        continue;
-                    }
-                    if app.identity == shortcut.identity {
-                        continue;
-                    }
-                } else {
-                    by_label.insert(name, apps.len());
-                }
-                apps.push(shortcut);
-            }
-            let running = catalog::running_apps();
-            let known: HashSet<_> = apps.iter().map(|app| app.identity.clone()).collect();
-            apps.extend(
-                running
-                    .into_iter()
-                    .filter(|app| !known.contains(&app.identity)),
-            );
-            *cache = Some((Instant::now(), apps));
-        }
         let Some((_, apps)) = cache.as_ref() else {
             return Vec::new();
         };
@@ -320,6 +357,7 @@ mod tests {
         .collect();
         let state = LauncherState {
             applications: Mutex::new(Some((Instant::now(), apps))),
+            refreshing: AtomicBool::new(true),
             history: Mutex::new(HashMap::from([("editor".into(), 10), ("other".into(), 20)])),
             ..Default::default()
         };
@@ -349,20 +387,17 @@ pub async fn application_icons(
 
 #[tauri::command]
 pub async fn find_applications(app: AppHandle, text: String) -> Result<Vec<AppMatch>, String> {
-    spawn_blocking(move || {
-        let query = text.trim();
-        if query.is_empty()
-            || query.len() > 256
-            || query
-                .chars()
-                .any(|ch| ch.is_control() || "<>:\"\\|?*/".contains(ch))
-        {
-            return Vec::new();
-        }
-        app.state::<LauncherState>().find_apps(query)
-    })
-    .await
-    .map_err(|_| "无法查找应用。".into())
+    let query = text.trim();
+    if query.is_empty()
+        || query.len() > 256
+        || query
+            .chars()
+            .any(|ch| ch.is_control() || "<>:\"\\|?*/".contains(ch))
+    {
+        return Ok(Vec::new());
+    }
+    refresh_catalog(&app);
+    Ok(app.state::<LauncherState>().find_apps(query))
 }
 
 #[tauri::command]
@@ -381,63 +416,123 @@ pub async fn open_application(app: AppHandle, target: String) -> Result<(), Stri
     .map_err(|_| "无法打开该应用。".to_owned())?
 }
 
-fn reveal_path(path: &Path) -> Result<(), String> {
-    let metadata = path
-        .metadata()
-        .map_err(|_| "找不到该路径，或当前无法访问。")?;
-    open_shell_item(path.as_os_str(), !metadata.is_dir())
-        .map_err(|_| "资源管理器无法打开该位置。".into())
-}
-
-fn search_in_explorer(parts: &[&str], scope: Option<&Path>) -> Result<(), String> {
-    let Some((name, folders)) = parts.split_last() else {
-        return Err("请输入文件名或路径。".into());
-    };
-    let mut query = format!("System.FileName:~=\"{name}\"");
-    for folder in folders {
-        query.push_str(&format!(" AND System.ItemFolderPathDisplay:~=\"{folder}\""));
-    }
-    let mut url = reqwest::Url::parse("search-ms:").expect("valid Windows Search protocol");
+fn package_directory(target: &str) -> Option<PathBuf> {
+    let (family, _) = target.split_once('!')?;
+    let family = wide(OsStr::new(family));
+    let family = PCWSTR(family.as_ptr());
+    let (mut count, mut length) = (0, 0);
+    if unsafe { GetPackagesByPackageFamily(family, &mut count, None, &mut length, None) }
+        != ERROR_INSUFFICIENT_BUFFER
     {
-        let mut params = url.query_pairs_mut();
-        params.append_pair("query", &query);
-        if let Some(scope) = scope {
-            params.append_pair("crumb", &format!("location:{}", scope.display()));
-        }
+        return None;
     }
-    let encoded = url.query().unwrap_or_default().replace('+', "%20");
-    let target = format!("search-ms:{encoded}");
-    let target = wide(OsStr::new(&target));
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(target.as_ptr()),
-            None,
-            None,
-            SW_SHOWNORMAL,
+    let mut names = vec![PWSTR::null(); count as usize];
+    let mut buffer = vec![0; length as usize];
+    unsafe {
+        GetPackagesByPackageFamily(
+            family,
+            &mut count,
+            Some(names.as_mut_ptr()),
+            &mut length,
+            Some(PWSTR(buffer.as_mut_ptr())),
         )
-    };
-    if result.0 as isize <= 32 {
-        return Err("资源管理器无法启动文件搜索。".into());
+        .ok()
+        .ok()?;
     }
-    Ok(())
+    names.into_iter().take(count as usize).find_map(|name| {
+        let mut length = 0;
+        let name = PCWSTR(name.0);
+        if unsafe { GetPackagePathByFullName(name, &mut length, None) } != ERROR_INSUFFICIENT_BUFFER
+        {
+            return None;
+        }
+        let mut path = vec![0; length as usize];
+        unsafe { GetPackagePathByFullName(name, &mut length, Some(PWSTR(path.as_mut_ptr()))) }
+            .ok()
+            .ok()?;
+        String::from_utf16(&path[..length.saturating_sub(1) as usize])
+            .ok()
+            .map(PathBuf::from)
+    })
 }
 
 #[tauri::command]
-pub async fn reveal_location(text: String) -> Result<(), String> {
+pub async fn reveal_application(app: AppHandle, target: String) -> Result<(), String> {
     spawn_blocking(move || {
-        let text = text.trim();
-        let text = text
-            .strip_prefix('"')
-            .and_then(|text| text.strip_suffix('"'))
-            .unwrap_or(text);
+        let (executable, shell_path) = app
+            .state::<LauncherState>()
+            .app_location(&target)
+            .ok_or("应用列表已变化，请重新搜索。")?;
         let _apartment = Apartment::enter().map_err(|_| "无法初始化 Windows Shell。")?;
-        if text.is_empty() {
+        let shell_path_wide = wide(OsStr::new(&shell_path));
+        let path = executable.map(PathBuf::from).or_else(|| {
+            let item: IShellItem =
+                unsafe { SHCreateItemFromParsingName(PCWSTR(shell_path_wide.as_ptr()), None) }
+                    .ok()?;
+            unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }
+                .ok()
+                .map(shell_string)
+                .map(PathBuf::from)
+        });
+        if let Some(path) = path.filter(|path| path.is_absolute()) {
+            if open_shell_item(path.as_os_str(), path.parent().is_some()).is_ok() {
+                return Ok(());
+            }
+        }
+        if let Some(directory) = package_directory(&target) {
+            return open_shell_item(directory.as_os_str(), false)
+                .map_err(|_| "无法打开该应用的安装目录。".into());
+        }
+        Err("Windows 没有提供该应用的可访问目录。".into())
+    })
+    .await
+    .map_err(|_| "无法打开应用所在目录。".to_owned())?
+}
+
+#[derive(Serialize)]
+pub struct LocationMatch {
+    name: String,
+    path: String,
+    directory: bool,
+}
+
+#[tauri::command]
+pub async fn find_locations(text: String) -> Result<Vec<LocationMatch>, String> {
+    spawn_blocking(move || {
+        let _apartment = Apartment::enter().map_err(|_| "无法初始化 Windows Shell。")?;
+        Ok(location::find(text.trim())
+            .into_iter()
+            .filter_map(|path| {
+                Some(LocationMatch {
+                    name: path
+                        .file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_str()?
+                        .to_owned(),
+                    path: path.to_str()?.to_owned(),
+                    directory: path.is_dir(),
+                })
+            })
+            .collect())
+    })
+    .await
+    .map_err(|_| "无法搜索文件位置。".to_owned())?
+}
+
+#[tauri::command]
+pub async fn open_location(path: String, reveal: bool) -> Result<(), String> {
+    spawn_blocking(move || {
+        let _apartment = Apartment::enter().map_err(|_| "无法初始化 Windows Shell。")?;
+        if path.is_empty() && !reveal {
             return open_shell_item(OsStr::new("shell:MyComputerFolder"), false)
                 .map_err(|_| "无法打开资源管理器。".into());
         }
-        location::reveal(text)
+        let path = Path::new(&path);
+        if !path.is_absolute() || !path.exists() {
+            return Err("找不到该路径，或当前无法访问。".into());
+        }
+        open_shell_item(path.as_os_str(), reveal && path.parent().is_some())
+            .map_err(|_| "资源管理器无法打开该位置。".into())
     })
     .await
     .map_err(|_| "无法打开文件所在位置。".to_owned())?

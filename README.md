@@ -1,55 +1,55 @@
 <div align="center">
 
-# 随手台 · mygui
+# ClipSlate
 
-**按一下 `Alt + X`，就地处理手边的文字和图片。**
+**Press `Alt + X` to work with the text or image at hand.**
 
-一款面向 Windows 的键盘优先命令面板。粘贴内容，获取操作推荐，然后回到手头的工作。
+A keyboard-first command palette for Windows with offline OCR, screen capture, clipboard pinning, translation, and developer tools. Paste content and pick a suggested action.
 
-[![下载 Windows x64 安装包](https://img.shields.io/badge/下载-Windows%20x64-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gavin2014/mygui/releases/latest/download/mygui-windows-x64-setup.exe)
+[![Download the Windows x64 installer](https://img.shields.io/badge/Download-Windows%20x64-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gavin2014/mygui/releases/latest/download/mygui-windows-x64-setup.exe)
 [![GitHub Stars](https://img.shields.io/github/stars/gavin2014/mygui?style=for-the-badge&logo=github&color=d97706)](https://github.com/gavin2014/mygui/stargazers)
 [![MIT License](https://img.shields.io/badge/License-MIT-2563eb?style=for-the-badge)](LICENSE)
 
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/command-palette.png" width="800" alt="随手台在深色半透明命令面板里格式化 JSON，并提供复制按钮">
+<img src="docs/images/command-palette.png" width="800" alt="ClipSlate formatting JSON in its translucent command palette">
 
 </div>
 
-## 打开就能用
+## Quick start
 
-从 [GitHub Releases](https://github.com/gavin2014/mygui/releases/latest) 下载并运行 `mygui-windows-x64-setup.exe`。安装包包含离线 OCR 所需的模型和运行时。
+Download and run `mygui-windows-x64-setup.exe` from [GitHub Releases](https://github.com/gavin2014/mygui/releases/latest). The installer includes the models and runtime for offline OCR. The current app UI is in Simplified Chinese.
 
-| 默认快捷键 | 操作 |
+| Default shortcut | Action |
 | :--- | :--- |
-| `Alt + X` | 呼出半透明命令面板。输入或粘贴后，用 `↑` / `↓` 选择操作，按 `Enter` 执行。 |
-| `Ctrl + Shift + A` | 截取鼠标所在屏幕的选区，松开鼠标即复制到剪贴板。 |
-| `F3` | 将剪贴板中的图片或文字钉在最前面，可拖动，按 `Esc` 取消。 |
+| `Alt + X` | Open the translucent command palette. Type or paste, use `↑` / `↓` to select an action, then press `Enter`. |
+| `Ctrl + Shift + A` | Capture a region on the screen under the pointer. Release the mouse to copy it to the clipboard. |
+| `F3` | Pin clipboard text or an image in a draggable, always-on-top window. Press `Esc` to dismiss it. |
 
-三个全局快捷键都可在设置中修改。在面板里按 `Shift + Enter` 换行，多行输入时用 `Alt + ↑` / `Alt + ↓` 选择操作。
+All three global shortcuts are configurable in Settings (设置). In the palette, press `Shift + Enter` for a new line. Use `Alt + ↑` / `Alt + ↓` to select an action while editing multiline input.
 
-## 一个输入框，按内容推荐工具
+## Tools appear as you type
 
-| 输入 | 能做什么 |
+| Try pasting | Suggested action |
 | :--- | :--- |
-| `{"name":"mygui","platform":"Windows"}` | 校验并格式化 JSON，结果可直接复制。 |
-| `1735689600` 或 13 位时间戳 | 同时查看本地日期时间和 UTC。 |
-| `SGVsbG8=`、`%E4%BD%A0` 或 `0x4869` | 解码 Base64、URL 百分号编码或十六进制。 |
-| `0.1 + 0.2` 或 `2 × (3 + 4)` | 用十进制计算器处理四则运算和括号。 |
-| 剪贴板里的图片 | 通过 PP-OCRv6 Tiny 在本机提取文字。 |
-| 一段自然语言 | 默认用 MyMemory 翻译，有免费额度，无需 API 密钥。也可配置 OpenAI 兼容接口。 |
+| `{"name":"mygui","platform":"Windows"}` | Validate and format JSON, then copy the result. |
+| `1735689600` or a 13-digit timestamp | Convert a Unix timestamp to local time and UTC. |
+| `SGVsbG8=`, `%E4%BD%A0`, or `0x4869` | Decode Base64, URL percent-encoding, or hexadecimal text. |
+| `0.1 + 0.2` or `2 × (3 + 4)` | Evaluate arithmetic with a decimal calculator. |
+| An image from your clipboard | Extract text on-device with PP-OCRv6 Tiny. |
+| A sentence in another language | Translate with MyMemory's free quota, which requires no API key, or a custom OpenAI-compatible endpoint. |
 
-「所有工具」还提供 AES-GCM 解密，适用于已知密钥和 IV 的数据。输入为 Base64 编码的密文及其末尾的 16 字节认证标签。
+All Tools (所有工具) also includes AES-GCM decryption for data you have the key and IV for. Provide the Base64-encoded ciphertext with its 16-byte authentication tag appended.
 
-## 本机处理与版本更新
+## Local processing and updates
 
-截图、贴图、OCR、计算和文本转换都在本机执行。主动运行翻译时，应用会把文本发送给所选服务。在「设置 → 版本更新」可以直接检查公开的 GitHub Releases，无需登录。点击「下载并安装」后，应用验证版本签名再启动安装。
+Screen capture, clipboard pinning, OCR, arithmetic, and text conversions run locally. The app sends text to the selected translation service when you run a translation. Open Settings → Version Updates (设置 → 版本更新) to check public GitHub Releases without signing in. The app verifies the version-bound signature before it starts the installer.
 
-主面板保持待命，截图和贴图窗口按需创建。OCR 通过 RapidOCR 和 ONNX Runtime 在 CPU 上运行，首次识别时加载模型，空闲约 60 秒后释放 OCR 进程。
+The command palette stays ready in the background. Capture and pin windows open on demand. OCR runs on the CPU with RapidOCR and ONNX Runtime. The worker loads its models on first use and shuts down after about 60 seconds idle.
 
-## 从源码运行
+## Develop locally
 
-使用 Windows x64、PowerShell 7、Node.js 20.19+ 或 22.12+、Rust 1.92+ MSVC 工具链、Visual Studio C++ Build Tools、WebView2 和 `uv`。
+You need Windows x64, PowerShell 7, Node.js 20.19+ or 22.12+, Rust 1.92+ with the MSVC toolchain, Visual Studio C++ Build Tools, WebView2, and `uv`.
 
 ```powershell
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
@@ -60,21 +60,21 @@ uv pip sync ocr/requirements.txt
 npm run tauri -- dev
 ```
 
-界面基于 **Tauri 2、Vue 3 和 TypeScript**，**Rust** 负责全局快捷键、剪贴板、窗口和网络请求。**Python** OCR 进程通过标准输入输出与应用通信。
+The interface uses **Tauri 2, Vue 3, and TypeScript**. **Rust** handles global shortcuts, the clipboard, windows, and networking. The **Python** OCR worker communicates with the app over standard input and output.
 
-在项目根目录运行 `.\scripts\build.ps1` 生成带 OCR 的 NSIS 安装包，产物位于 `src-tauri/target/release/bundle/nsis/`。
+Run `.\scripts\build.ps1` from the project root to build the Windows NSIS installer with OCR. Find the output in `src-tauri/target/release/bundle/nsis/`.
 
 <details>
-<summary>维护者发行流程</summary>
+<summary>Release process for maintainers</summary>
 
-同步 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本号，由 Cargo 更新 `src-tauri/Cargo.lock`。使用与应用内公钥匹配的签名私钥，设置 `TAURI_SIGNING_PRIVATE_KEY` 或 `TAURI_SIGNING_PRIVATE_KEY_PATH`。受口令保护的私钥还需要 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。本机也可使用 `%LOCALAPPDATA%\mygui-release-signing` 中已有的 Windows 保护凭据。
+Sync the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, then let Cargo update `src-tauri/Cargo.lock`. Set `TAURI_SIGNING_PRIVATE_KEY` or `TAURI_SIGNING_PRIVATE_KEY_PATH` to the private key matching the app's public key. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for a protected key. The script can also use existing Windows-protected signing credentials from `%LOCALAPPDATA%\mygui-release-signing`.
 
-运行 `.\scripts\release.ps1`，将 `src-tauri/target/github-release/v<版本号>/` 中的 `mygui-windows-x64-setup.exe` 和 `mygui-windows-x64-setup.exe.sig` 上传到标签为 `v<版本号>` 的正式 Release，并设为最新版本。后续发行须继续使用同一签名密钥。
+Run `.\scripts\release.ps1`. Upload `mygui-windows-x64-setup.exe` and `mygui-windows-x64-setup.exe.sig` from `src-tauri/target/github-release/v<version>/` to a stable Release tagged `v<version>` and mark it as latest. Keep using the same signing key for future releases.
 
 </details>
 
-## 参与项目
+## Get involved
 
-欢迎提交复现步骤清晰的反馈和改进提案。如果随手台帮你少切了几个窗口，欢迎在 GitHub 给项目点一颗 Star。 [反馈与建议](https://github.com/gavin2014/mygui/issues) · [打开 GitHub 仓库](https://github.com/gavin2014/mygui)
+Bug reports with steps to reproduce and suggestions for everyday workflows are welcome. If ClipSlate saves you a few window switches, consider giving it a Star. [Report an issue](https://github.com/gavin2014/mygui/issues) · [Open the GitHub repository](https://github.com/gavin2014/mygui)
 
-项目源码采用 [MIT 协议](LICENSE)。第三方依赖和 OCR 模型遵循各自的许可证。
+The project source is available under the [MIT License](LICENSE). Third-party dependencies and OCR models are covered by their own licenses.

@@ -74,7 +74,7 @@ fn quoted(text: &str) -> String {
     text.replace('\'', "''")
 }
 
-pub(super) fn indexed_locations(parts: &[&str]) -> Vec<(u16, PathBuf)> {
+pub(super) fn indexed_locations(parts: &[&str], fuzzy: bool) -> Vec<(u16, PathBuf)> {
     let Some((name, folders)) = parts.split_last() else {
         return Vec::new();
     };
@@ -90,6 +90,7 @@ pub(super) fn indexed_locations(parts: &[&str]) -> Vec<(u16, PathBuf)> {
     ]
     .into_iter()
     .enumerate()
+    .take(if fuzzy { 3 } else { 1 })
     {
         let query = format!("SELECT TOP {LIMIT} System.ItemUrl FROM SYSTEMINDEX WHERE System.FileName {condition}{parent_filter}");
         let Ok(rows) = indexed_paths(&query) else {
@@ -107,6 +108,9 @@ pub(super) fn indexed_locations(parts: &[&str]) -> Vec<(u16, PathBuf)> {
                 let actual = path.file_name()?.to_str()?.to_lowercase();
                 let name = parts.last()?.to_lowercase();
                 let name_rank = super::location::sibling_rank(&actual, &name)?;
+                if !fuzzy && name_rank != 0 {
+                    return None;
+                }
                 let mut parents = path.parent()?.components().rev();
                 let mut score = u16::from(name_rank);
                 for folder in folders.iter().rev() {

@@ -1,15 +1,26 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import { messageOf, type Preferences, type SettingsSnapshot } from './types';
+import { messageOf, type PanelAppearance, type Preferences, type SettingsSnapshot } from './types';
 import UpdatePreferences from './UpdatePreferences.vue';
 
 const props = defineProps<{ settings: Preferences; apiKey: string; startupError: string }>();
-const emit = defineEmits<{ saved: [snapshot: SettingsSnapshot, key: string]; back: [] }>();
+const emit = defineEmits<{ saved: [snapshot: SettingsSnapshot, key: string]; back: []; previewAppearance: [appearance: PanelAppearance] }>();
 const draft = ref<Preferences>({ ...props.settings });
 const apiKeyText = ref(props.apiKey);
 const error = ref('');
 const saving = ref(false);
+
+const themes = [
+  { id: 'dark', label: '经典深色' },
+  { id: 'mint', label: '薄荷绿' },
+  { id: 'blue', label: '雾蓝' },
+  { id: 'warm', label: '暖白' },
+] as const;
+
+watch([() => draft.value.panelTheme, () => draft.value.panelTransparency], ([panelTheme, panelTransparency]) => {
+  emit('previewAppearance', { panelTheme, panelTransparency });
+});
 
 async function save() {
   if (saving.value) return;
@@ -39,6 +50,25 @@ async function save() {
       <button class="text-button" @click="emit('back')">返回面板</button>
     </div>
     <form @submit.prevent="save">
+      <div class="setting-group">
+        <fieldset class="theme-picker">
+          <legend>面板配色</legend>
+          <div class="theme-options">
+            <label v-for="theme in themes" :key="theme.id" class="theme-choice">
+              <input v-model="draft.panelTheme" type="radio" name="panel-theme" :value="theme.id">
+              <span class="theme-swatch" :data-panel-theme="theme.id" aria-hidden="true" />
+              {{ theme.label }}
+            </label>
+          </div>
+        </fieldset>
+        <label class="transparency-setting" for="panel-transparency">
+          <span>面板透明度</span>
+          <output for="panel-transparency">{{ draft.panelTransparency }}%</output>
+        </label>
+        <input id="panel-transparency" v-model.number="draft.panelTransparency" type="range" min="0" max="55"
+          :aria-valuetext="`${draft.panelTransparency}%`" aria-describedby="transparency-note">
+        <p id="transparency-note" class="setting-note">拖动即时预览，0% 为不透明。</p>
+      </div>
       <div class="setting-group">
         <label class="startup-setting">
           <input v-model="draft.launchAtLogin" type="checkbox" aria-describedby="startup-note">
