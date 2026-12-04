@@ -3,11 +3,15 @@ use std::{io::Write, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-use crate::translation::{translation_endpoint, TranslationProvider};
+use crate::{
+    startup,
+    translation::{translation_endpoint, TranslationProvider},
+};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    pub launch_at_login: bool,
     pub panel_shortcut: String,
     pub pin_shortcut: String,
     pub capture_shortcut: String,
@@ -21,6 +25,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            launch_at_login: true,
             panel_shortcut: "Alt+X".into(),
             pin_shortcut: "F3".into(),
             capture_shortcut: "Ctrl+Shift+A".into(),
@@ -43,6 +48,7 @@ pub struct SettingsState {
 pub struct Snapshot {
     settings: Preferences,
     shortcut_error: Option<String>,
+    startup_error: Option<String>,
     #[serde(skip)]
     registered: [Option<u32>; 3],
 }
@@ -75,6 +81,7 @@ impl SettingsState {
             Err(error) => return Err(format!("无法读取设置：{error}")),
         };
         settings.translation_provider = Some(settings.provider());
+        let startup_error = startup::set_enabled(app, settings.launch_at_login).err();
         let mut registered = [None; 3];
         let mut errors = Vec::new();
         for (index, text) in settings.shortcuts().into_iter().enumerate() {
@@ -96,6 +103,7 @@ impl SettingsState {
             data: Mutex::new(Snapshot {
                 settings,
                 shortcut_error: (!errors.is_empty()).then(|| errors.join(" ")),
+                startup_error,
                 registered,
             }),
         })
@@ -170,7 +178,24 @@ pub fn save_settings(
             added.push(key);
         }
     }
-    if let Err(error) = state.persist(&settings) {
+    let startup_changed = settings.launch_at_login != data.settings.launch_at_login;
+    let sync_startup = startup_changed || data.startup_error.is_some();
+    let result = (|| {
+        if sync_startup {
+            startup::set_enabled(&app, settings.launch_at_login)?;
+        }
+        if let Err(error) = state.persist(&settings) {
+            if startup_changed {
+                if let Err(rollback) = startup::set_enabled(&app, data.settings.launch_at_login) {
+                    data.startup_error = Some(rollback.clone());
+                    return Err(format!("{error} 未能还原开机启动设置：{rollback}"));
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
         for key in added {
             let _ = global.unregister(key);
         }
@@ -188,6 +213,7 @@ pub fn save_settings(
         settings,
         registered: ids,
         shortcut_error: None,
+        startup_error: None,
     };
     Ok(data.clone())
 }
@@ -209,5 +235,25 @@ impl Preferences {
                 TranslationProvider::Custom
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enables_startup_for_existing_settings_and_keeps_explicit_opt_out() {
+        let existing: Preferences = serde_json::from_str(r#"{"panelShortcut":"Alt+K"}"#).unwrap();
+        assert!(existing.launch_at_login);
+        assert_eq!(existing.panel_shortcut, "Alt+K");
+
+        let disabled: Preferences = serde_json::from_str(r#"{"launchAtLogin":false}"#).unwrap();
+        let saved = serde_json::to_string(&disabled).unwrap();
+        assert!(
+            !serde_json::from_str::<Preferences>(&saved)
+                .unwrap()
+                .launch_at_login
+        );
     }
 }

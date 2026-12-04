@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { messageOf, type Preferences, type SettingsSnapshot } from './types';
 import UpdatePreferences from './UpdatePreferences.vue';
 
-const props = defineProps<{ settings: Preferences; apiKey: string }>();
+const props = defineProps<{ settings: Preferences; apiKey: string; startupError: string }>();
 const emit = defineEmits<{ saved: [snapshot: SettingsSnapshot, key: string]; back: [] }>();
 const draft = ref<Preferences>({ ...props.settings });
 const apiKeyText = ref(props.apiKey);
@@ -39,6 +39,14 @@ async function save() {
       <button class="text-button" @click="emit('back')">返回面板</button>
     </div>
     <form @submit.prevent="save">
+      <div class="setting-group">
+        <label class="startup-setting">
+          <input v-model="draft.launchAtLogin" type="checkbox" aria-describedby="startup-note">
+          <span>开机启动</span>
+        </label>
+        <p id="startup-note" class="setting-note">登录 Windows 后在系统托盘运行。</p>
+        <p v-if="startupError" class="feedback error" role="alert">{{ startupError }}</p>
+      </div>
       <div class="setting-group">
         <h2>全局快捷键</h2>
         <div class="fields-grid shortcuts-grid">

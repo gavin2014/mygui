@@ -1,4 +1,5 @@
 export type Preferences = {
+  launchAtLogin: boolean;
   panelShortcut: string;
   pinShortcut: string;
   captureShortcut: string;
@@ -9,7 +10,7 @@ export type Preferences = {
   translationTarget: string;
 };
 
-export type SettingsSnapshot = { settings: Preferences; shortcutError: string | null };
+export type SettingsSnapshot = { settings: Preferences; shortcutError: string | null; startupError: string | null };
 export type OcrResult = { text: string; lines: number; elapsed_ms: number };
 
 export function messageOf(error: unknown): string {

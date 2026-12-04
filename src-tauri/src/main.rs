@@ -7,6 +7,7 @@ mod pin;
 #[cfg(windows)]
 mod power;
 mod settings;
+mod startup;
 mod translation;
 mod updates;
 
@@ -92,8 +93,10 @@ fn resize_panel(window: WebviewWindow, height: u32) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("capture-preview", capture::preview_protocol)
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_panel(app)
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            if !arguments.iter().skip(1).any(|arg| arg == startup::ARGUMENT) {
+                show_panel(app);
+            }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -158,7 +161,12 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
-            show_panel(app.handle());
+            if !std::env::args_os()
+                .skip(1)
+                .any(|arg| arg == startup::ARGUMENT)
+            {
+                show_panel(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -24,10 +24,12 @@ const aes = ref(false);
 const aesKey = ref('');
 const aesIv = ref('');
 const settings = ref<Preferences>({
+  launchAtLogin: true,
   panelShortcut: 'Alt+X', pinShortcut: 'F3', captureShortcut: 'Ctrl+Shift+A',
   translationProvider: 'free', myMemoryEmail: '', translationUrl: '', translationModel: '', translationTarget: '自动（中英互译）',
 });
 const shortcutError = ref('');
+const startupError = ref('');
 const listeners: UnlistenFn[] = [];
 let revision = 0;
 const content = ref<HTMLElement>();
@@ -284,6 +286,7 @@ function toggleTools() {
 function updateSettings(snapshot: SettingsSnapshot, key?: string) {
   settings.value = snapshot.settings;
   shortcutError.value = snapshot.shortcutError ?? '';
+  startupError.value = snapshot.startupError ?? '';
   if (key !== undefined) {
     apiKey.value = key;
     showSettings.value = false;
@@ -355,7 +358,7 @@ onUnmounted(() => {
 <template>
   <div class="palette" @paste="!showSettings && paste($event)">
     <div ref="content" class="palette-content">
-      <PreferencesPage v-if="showSettings" :settings="settings" :api-key="apiKey" @saved="updateSettings" @back="back" />
+      <PreferencesPage v-if="showSettings" :settings="settings" :api-key="apiKey" :startup-error="startupError" @saved="updateSettings" @back="back" />
       <main v-else class="palette-main">
         <div class="composer">
           <template v-if="image">
