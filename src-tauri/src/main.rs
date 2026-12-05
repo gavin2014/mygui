@@ -189,6 +189,7 @@ fn main() {
             pin::dismiss_pin,
             pin::drag_pin,
             pin::copy_text,
+            pin::copy_image,
             power::run_power_action,
             ocr::run_ocr,
             updates::current_version,

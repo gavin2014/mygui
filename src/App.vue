@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { decodeQrImage, generateQrCode, urlForQrCode } from './qrcode';
 import { decryptAes, recommend, runLocal, tools, type Tool } from './tools';
 import { messageOf, type OcrResult, type PanelAppearance, type Preferences, type SettingsSnapshot } from './types';
 
@@ -12,7 +13,9 @@ const filePicker = ref<HTMLInputElement>();
 const image = ref<File>();
 const imageUrl = ref('');
 const result = ref('');
+const resultImage = ref('');
 const resultTool = ref<Action>();
+const qrImageText = ref<string | null>(null);
 const status = ref('');
 const problem = ref('');
 const running = ref(false);
@@ -41,6 +44,7 @@ const content = ref<HTMLElement>();
 let observer: ResizeObserver | undefined;
 let requestedHeight = 0;
 let resizeFrame = 0;
+let qrProbeGeneration = 0;
 
 function fitWindow(force = false) {
   if (!content.value) return;
@@ -116,7 +120,7 @@ function actionKey(action: Action) {
 }
 
 const suggestions = computed<Action[]>(() => {
-  const matching = recommend(input.value, Boolean(image.value));
+  const matching = recommend(input.value, Boolean(image.value), Boolean(qrImageText.value));
   if (image.value) return matching;
   const text = desktopText.value;
   const paths: DesktopAction[] = !text || isExplorerName(text) ? [explorerAction] : locationMatches.value.map((location) => ({
@@ -192,6 +196,7 @@ watch([input, image], () => {
   ++revision;
   selected.value = 0;
   result.value = '';
+  resultImage.value = '';
   resultTool.value = undefined;
   status.value = '';
   problem.value = '';
@@ -211,6 +216,13 @@ function setImage(file?: File) {
   if (file) input.value = '';
   image.value = file;
   imageUrl.value = file ? URL.createObjectURL(file) : '';
+  const probe = ++qrProbeGeneration;
+  qrImageText.value = null;
+  if (file) {
+    void decodeQrImage(file).then((decoded) => {
+      if (probe === qrProbeGeneration && image.value === file) qrImageText.value = decoded;
+    }).catch(() => {});
+  }
 }
 
 function paste(event: ClipboardEvent) {
@@ -284,7 +296,7 @@ async function run(tool?: Action, submittedAes = false) {
   if (!tool || running.value) return;
   status.value = '';
   problem.value = '';
-  if (tool.id !== 'ocr' && tool.id !== 'open-path' && !input.value.trim()) {
+  if (tool.id !== 'ocr' && tool.id !== 'qrdecode' && tool.id !== 'open-path' && !input.value.trim()) {
     problem.value = '请输入要处理的文本。';
     focusInput();
     return;
@@ -299,6 +311,7 @@ async function run(tool?: Action, submittedAes = false) {
   const file = image.value;
   running.value = true;
   result.value = '';
+  resultImage.value = '';
   resultTool.value = tool;
   try {
     let output: string;
@@ -317,6 +330,17 @@ async function run(tool?: Action, submittedAes = false) {
       const recognized = await invoke<OcrResult>('run_ocr', await file.arrayBuffer());
       output = recognized.text;
       detail = recognized.lines ? `识别 ${recognized.lines} 行 · ${recognized.elapsed_ms} ms` : '没有识别到文字。';
+    } else if (tool.id === 'qrcode') {
+      resultImage.value = await generateQrCode(text);
+      output = urlForQrCode(text) ?? text.trim();
+      detail = '二维码已生成，可复制图片或继续处理链接。';
+    } else if (tool.id === 'qrdecode') {
+      if (!file) throw new Error('先粘贴一张包含二维码的图片。');
+      const decoded = qrImageText.value ?? await decodeQrImage(file);
+      if (!decoded) throw new Error('图片中没有识别到二维码。');
+      qrImageText.value = decoded;
+      output = decoded;
+      detail = '二维码内容已在本机解析。';
     } else if (tool.id === 'translate') {
       output = await invoke<string>('translate', { text, apiKey: apiKey.value });
     } else if (tool.id === 'aes') {
@@ -341,8 +365,13 @@ async function run(tool?: Action, submittedAes = false) {
 
 async function copyResult() {
   try {
-    await invoke('copy_text', { text: result.value });
-    status.value = '已复制';
+    if (resultImage.value) {
+      await invoke('copy_image', { data: resultImage.value });
+      status.value = '二维码图片已复制';
+    } else {
+      await invoke('copy_text', { text: result.value });
+      status.value = '已复制';
+    }
   } catch (error) { problem.value = messageOf(error); }
 }
 
@@ -518,15 +547,18 @@ onUnmounted(() => {
           <p v-if="shortcutError" class="feedback error" role="status">{{ shortcutError }} <button class="text-button" @click="showSettings = true">修改快捷键</button></p>
           <p v-if="problem" class="feedback error" role="alert">{{ problem }} <button v-if="resultTool?.id === 'translate'" class="text-button" @click="showSettings = true">翻译设置</button></p>
           <p v-if="running" class="feedback" role="status">{{ resultTool?.id === 'ocr' ? '正在识别图片…' : '正在处理…' }}</p>
-          <section v-if="result" class="result" aria-label="结果">
+          <section v-if="result || resultImage" class="result" aria-label="结果">
             <div class="section-heading">
               <h2>{{ resultTool?.title }}结果</h2>
               <div class="result-actions">
-                <button v-if="resultTool?.id === 'ocr'" class="text-button" @click="reuseResult">用作输入</button>
-                <button class="primary-button" @click="copyResult">复制</button>
+                <button v-if="resultTool?.id === 'ocr' || resultTool?.id === 'qrdecode'" class="text-button" @click="reuseResult">用作输入</button>
+                <button class="primary-button" @click="copyResult">{{ resultImage ? '复制图片' : '复制' }}</button>
               </div>
             </div>
-            <pre tabindex="0">{{ result }}</pre>
+            <div v-if="resultImage" class="qr-result">
+              <img :src="resultImage" alt="生成的二维码">
+            </div>
+            <pre v-if="result" tabindex="0">{{ result }}</pre>
           </section>
           <p v-if="status" class="feedback" role="status">{{ status }}</p>
         </main>

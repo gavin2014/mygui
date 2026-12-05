@@ -166,6 +166,8 @@ button, h1, h2, p { margin: 0; }
 .result .section-heading { padding: 7px 10px; border-bottom: 1px solid var(--stroke); }
 .primary-button { padding: 4px 10px; border: 1px solid transparent; background: var(--accent); color: var(--primary-ink); border-radius: 6px; font-size: 12px; font-weight: 650; }
 .primary-button:not(:disabled):hover { filter: brightness(.92); }
+.qr-result { display: grid; place-items: center; padding: 12px; background: #fff; }
+.qr-result img { width: min(248px, 65vw); aspect-ratio: 1; display: block; }
 pre { margin: 0; max-height: 190px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 13px; font: 13px/1.6 var(--mono); }
 kbd { display: inline-block; padding: 1px 5px; min-width: 21px; border: 1px solid #3b4c5a; border-radius: 4px; color: #d7e5ee; background: #19242e; font: 11px/1.5 var(--mono); text-align: center; }
 .palette kbd { border-color: var(--stroke); color: var(--accent); background: var(--surface); }

@@ -34,9 +34,10 @@ All three global shortcuts are configurable in Settings (设置). In the palette
 | :--- | :--- |
 | `{"name":"mygui","platform":"Windows"}` | Validate and format JSON, then copy the result. |
 | `1735689600` or a 13-digit timestamp | Convert a Unix timestamp to local time and UTC. |
-| `SGVsbG8=`, `%E4%BD%A0`, or `0x4869` | Decode Base64, URL percent-encoding, or hexadecimal text. |
+| `aGVsbG8=`, `%E4%BD%A0`, or `0x4869` | Decode Base64, URL percent-encoding, or hexadecimal text. |
 | `0.1 + 0.2` or `2 × (3 + 4)` | Evaluate arithmetic with a decimal calculator. |
-| An image from your clipboard | Extract text on-device with PP-OCRv6 Tiny. |
+| `https://example.com` or `example.com` | Generate a scannable QR code. |
+| An image from your clipboard | Detect a QR code first when present, or extract text on-device with PP-OCRv6 Tiny. |
 | A sentence in another language | Translate with MyMemory's free quota, which requires no API key, or a custom OpenAI-compatible endpoint. |
 
 All Tools (所有工具) also includes AES-GCM decryption for data you have the key and IV for. Provide the Base64-encoded ciphertext with its 16-byte authentication tag appended.

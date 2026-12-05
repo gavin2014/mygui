@@ -1,10 +1,15 @@
 import { applyEdits, format, parseTree, type ParseError } from 'jsonc-parser';
 import { calculate, looksLikeCalculation } from './calculator';
+import { urlForQrCode } from './qrcode';
 
-type ToolId = 'json' | 'time' | 'base64' | 'url' | 'hex' | 'translate' | 'aes' | 'ocr' | 'calculate';
+type ToolId =
+  | 'json' | 'time' | 'base64' | 'url' | 'hex' | 'translate' | 'aes'
+  | 'ocr' | 'calculate' | 'qrcode' | 'qrdecode';
 export type Tool = { id: ToolId; title: string; detail: string; glyph: string };
 
 export const tools: Record<ToolId, Tool> = {
+  qrcode: { id: 'qrcode', title: '生成二维码', detail: '把网址生成可扫描的二维码', glyph: '▦' },
+  qrdecode: { id: 'qrdecode', title: '解析二维码', detail: '识别图片中的二维码内容', glyph: '⌗' },
   json: { id: 'json', title: '格式化 JSON', detail: '校验并缩进 JSON', glyph: '{ }' },
   time: { id: 'time', title: '时间戳转日期', detail: '显示本地时间和 UTC', glyph: '◷' },
   base64: { id: 'base64', title: '解码 Base64', detail: '支持标准和 URL 安全格式', glyph: '64' },
@@ -65,13 +70,14 @@ function looksLikeText(decode: () => Uint8Array) {
   }
 }
 
-export function recommend(input: string, hasImage = false): Tool[] {
-  if (hasImage) return [tools.ocr];
+export function recommend(input: string, hasImage = false, hasQrImage = false): Tool[] {
+  if (hasImage) return hasQrImage ? [tools.qrdecode, tools.ocr] : [tools.ocr, tools.qrdecode];
   const text = input.trim();
   if (!text) return [];
   const recommended: Tool[] = [];
   // Limit candidate checks while typing. Every action is still available under all tools.
   const sample = text.slice(0, 32_768);
+  if (urlForQrCode(text)) recommended.push(tools.qrcode);
   if (/^[{[]/.test(sample) && (sample !== text || validJson(sample))) recommended.push(tools.json);
   if (/^-?\d{10}(?:\d{3})?$/.test(text)) recommended.push(tools.time);
   if (looksLikeCalculation(text)) recommended.push(tools.calculate);

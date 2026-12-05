@@ -3,6 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
 use serde::Serialize;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     io::Cursor,
     sync::{
@@ -341,6 +342,32 @@ pub fn copy_text(text: String) -> Result<(), String> {
     Clipboard::new()
         .and_then(|mut clipboard| clipboard.set_text(text))
         .map_err(|e| format!("无法复制：{e}"))
+}
+
+#[tauri::command]
+pub fn copy_image(data: String) -> Result<(), String> {
+    const PNG_DATA_URL: &str = "data:image/png;base64,";
+    let encoded = data
+        .strip_prefix(PNG_DATA_URL)
+        .ok_or("二维码图片格式无效。")?;
+    let bytes = STANDARD
+        .decode(encoded)
+        .map_err(|_| "二维码图片数据无效。")?;
+    if bytes.len() > 24 * 1024 * 1024 {
+        return Err("二维码图片过大。".into());
+    }
+    let image = image::load_from_memory(&bytes).map_err(|e| format!("无法读取二维码图片：{e}"))?;
+    let image = image.to_rgba8();
+    let (width, height) = image.dimensions();
+    Clipboard::new()
+        .and_then(|mut clipboard| {
+            clipboard.set_image(arboard::ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: Cow::Owned(image.into_raw()),
+            })
+        })
+        .map_err(|e| format!("无法复制二维码图片：{e}"))
 }
 
 #[cfg(test)]
