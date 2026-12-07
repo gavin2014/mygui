@@ -11,6 +11,9 @@ const SIGNATURE: &str = "mygui-windows-x64-setup.exe.sig";
 const MAX_INSTALLER_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SIGNATURE_BYTES: usize = 8 * 1024;
 const MAX_RELEASE_BYTES: usize = 1024 * 1024;
+const LATEST_RELEASE_PAGE: &str = "https://github.com/gavin2014/mygui/releases/latest";
+const JSON_ACCEPT: &str = "application/vnd.github+json";
+const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub struct UpdateState(async_runtime::Mutex<()>);
@@ -43,8 +46,7 @@ impl Release {
         if self.draft || self.prerelease {
             return Ok(None);
         }
-        let version = Version::parse(self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name))
-            .map_err(|_| "GitHub Release 的标签不是有效版本号。")?;
+        let version = version_from_tag(&self.tag_name)?;
         Ok(
             (version.pre.is_empty() && version.cmp_precedence(current) == Ordering::Greater)
                 .then_some(version),
@@ -54,28 +56,34 @@ impl Release {
     fn asset(&self, name: &str, max_size: usize) -> Result<&Asset, String> {
         self.assets
             .iter()
-            .find(|asset| asset.name == name && asset.size > 0 && asset.size <= max_size)
+            .find(|asset| {
+                asset.name == name && asset.size.is_none_or(|size| size > 0 && size <= max_size)
+            })
             .ok_or_else(|| format!("GitHub Release 缺少有效的更新文件 {name}。"))
+    }
+
+    fn tag(&self) -> &str {
+        &self.tag_name
     }
 }
 
 #[derive(Deserialize)]
 struct Asset {
     name: String,
-    size: usize,
+    size: Option<usize>,
 }
 
-impl Asset {
-    fn url(&self, tag: &str) -> String {
-        format!(
-            "https://github.com/{REPOSITORY}/releases/download/{tag}/{}",
-            self.name
-        )
-    }
+fn asset_url(tag: &str, name: &str) -> String {
+    format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{name}")
 }
 
 fn api_url(path: &str) -> String {
     format!("https://api.github.com/repos/{REPOSITORY}{path}")
+}
+
+fn version_from_tag(tag: &str) -> Result<Version, String> {
+    Version::parse(tag.strip_prefix('v').unwrap_or(tag))
+        .map_err(|_| "GitHub Release 的标签不是有效版本号。".into())
 }
 
 fn ensure_main_window(window: &WebviewWindow) -> Result<(), String> {
@@ -100,7 +108,8 @@ impl ReleaseSource {
                     && matches!(
                         url.host_str(),
                         Some(
-                            "release-assets.githubusercontent.com"
+                            "github.com"
+                                | "release-assets.githubusercontent.com"
                                 | "objects.githubusercontent.com"
                         )
                     )
@@ -131,14 +140,14 @@ impl ReleaseSource {
             .map_err(network_error)
     }
 
-    async fn latest_release(&self) -> Result<Option<Release>, String> {
-        const JSON: &str = "application/vnd.github+json";
-        const TIMEOUT: Duration = Duration::from_secs(15);
-        let response = self.get(api_url("/releases/latest"), JSON, TIMEOUT).await?;
+    async fn latest_release_via_api(&self) -> Result<Option<Release>, String> {
+        let response = self
+            .get(api_url("/releases/latest"), JSON_ACCEPT, CHECK_TIMEOUT)
+            .await?;
         if response.status() == StatusCode::NOT_FOUND {
             // Distinguish a repository with no stable release from an unavailable repository.
             let access = self
-                .get(api_url("/releases?per_page=1"), JSON, TIMEOUT)
+                .get(api_url("/releases?per_page=1"), JSON_ACCEPT, CHECK_TIMEOUT)
                 .await?;
             require_success(access.status())?;
             return Ok(None);
@@ -150,22 +159,75 @@ impl ReleaseSource {
             .map_err(|_| "无法读取 GitHub Release 信息。".into())
     }
 
+    async fn latest_release_via_page(&self) -> Result<Option<Release>, String> {
+        let response = self
+            .get(LATEST_RELEASE_PAGE.to_owned(), "text/html", CHECK_TIMEOUT)
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok());
+        if !response.status().is_redirection() {
+            require_success(response.status())?;
+        }
+        let tag = location
+            .unwrap_or_else(|| response.url().as_str())
+            .split(['/', '?', '#'])
+            .filter(|segment| !segment.is_empty() && *segment != "latest")
+            .next_back()
+            .ok_or("无法读取 GitHub Release 版本号。")?;
+        let version = version_from_tag(tag)?;
+        if !version.pre.is_empty() {
+            return Err("GitHub 最新 Release 不是正式版本。".into());
+        }
+        Ok(Some(Release {
+            tag_name: tag.to_owned(),
+            draft: false,
+            prerelease: false,
+            assets: vec![
+                Asset {
+                    name: INSTALLER.to_owned(),
+                    size: None,
+                },
+                Asset {
+                    name: SIGNATURE.to_owned(),
+                    size: None,
+                },
+            ],
+        }))
+    }
+
+    async fn latest_release(&self) -> Result<Option<Release>, String> {
+        match self.latest_release_via_page().await {
+            Ok(release) => Ok(release),
+            Err(page_error) => self.latest_release_via_api().await.map_err(|api_error| {
+                let _ = (&page_error, &api_error);
+                api_error
+            }),
+        }
+    }
+
     async fn download(
         &self,
         tag: &str,
         asset: &Asset,
+        max_size: usize,
         progress: impl FnMut(usize),
     ) -> Result<Vec<u8>, String> {
         let response = self
             .get(
-                asset.url(tag),
+                asset_url(tag, &asset.name),
                 "application/octet-stream",
                 Duration::from_secs(600),
             )
             .await?;
         require_success(response.status())?;
-        let bytes = read_response(response, asset.size, progress).await?;
-        if bytes.len() != asset.size {
+        let limit = asset.size.unwrap_or(max_size);
+        let bytes = read_response(response, limit, progress).await?;
+        if asset.size.is_some_and(|size| bytes.len() != size) {
             return Err("下载文件不完整，请重试。".into());
         }
         Ok(bytes)
@@ -278,17 +340,24 @@ pub async fn install_update(
         .download(
             &release.tag_name,
             release.asset(SIGNATURE, MAX_SIGNATURE_BYTES)?,
+            MAX_SIGNATURE_BYTES,
             |_| {},
         )
         .await?;
     let signature = std::str::from_utf8(&signature).map_err(|_| "更新签名格式无效。")?;
-    let update = signed_update(&app, &version, &installer.url(&release.tag_name), signature)?;
+    let update = signed_update(
+        &app,
+        &version,
+        &asset_url(release.tag(), &installer.name),
+        signature,
+    )?;
 
     let mut last_percent = 0;
     let _ = progress.send(UpdateProgress::Downloading { percent: 0 });
     let bytes = source
-        .download(&release.tag_name, installer, |bytes| {
-            let percent = (bytes * 100 / installer.size) as u8;
+        .download(&release.tag_name, installer, MAX_INSTALLER_BYTES, |bytes| {
+            let total = installer.size.unwrap_or(MAX_INSTALLER_BYTES);
+            let percent = (bytes * 100 / total) as u8;
             if percent != last_percent {
                 last_percent = percent;
                 let _ = progress.send(UpdateProgress::Downloading { percent });
@@ -361,16 +430,37 @@ mod tests {
             prerelease: false,
             assets: vec![Asset {
                 name: INSTALLER.into(),
-                size: 100,
+                size: Some(100),
             }],
         };
         let installer = release.asset(INSTALLER, MAX_INSTALLER_BYTES).unwrap();
         assert_eq!(
-            installer.url(&release.tag_name),
+            asset_url(&release.tag_name, &installer.name),
             format!("https://github.com/{REPOSITORY}/releases/download/v0.2.10/{INSTALLER}")
         );
         assert!(release.asset(SIGNATURE, MAX_SIGNATURE_BYTES).is_err());
-        release.assets[0].size = MAX_INSTALLER_BYTES + 1;
+        release.assets[0].size = Some(MAX_INSTALLER_BYTES + 1);
         assert!(release.asset(INSTALLER, MAX_INSTALLER_BYTES).is_err());
+    }
+
+    #[test]
+    fn accepts_size_unknown_assets_from_the_release_page() {
+        let release = Release {
+            tag_name: "v0.2.10".into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![
+                Asset {
+                    name: INSTALLER.into(),
+                    size: None,
+                },
+                Asset {
+                    name: SIGNATURE.into(),
+                    size: None,
+                },
+            ],
+        };
+        assert!(release.asset(INSTALLER, MAX_INSTALLER_BYTES).is_ok());
+        assert!(release.asset(SIGNATURE, MAX_SIGNATURE_BYTES).is_ok());
     }
 }
