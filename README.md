@@ -44,6 +44,8 @@ All Tools (所有工具) also includes AES-GCM decryption for data you have the 
 
 ## Local processing and updates
 
+Enable **Automatic updates** (自动更新) in Version Updates and save your settings to check immediately and every two hours while the app is running. When a newer stable release is available, the app downloads it, verifies the signature, installs it, and restarts.
+
 Screen capture, clipboard pinning, OCR, arithmetic, and text conversions run locally. The app sends text to the selected translation service when you run a translation. Open Settings → Version Updates (设置 → 版本更新) to check public GitHub Releases without signing in. The app verifies the version-bound signature before it starts the installer.
 
 The command palette stays ready in the background. Capture and pin windows open on demand. OCR runs on the CPU with RapidOCR and ONNX Runtime. The worker loads its models on first use and shuts down after about 60 seconds idle.

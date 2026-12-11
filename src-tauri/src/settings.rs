@@ -6,6 +6,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 use crate::{
     startup,
     translation::{translation_endpoint, TranslationProvider},
+    updates::UpdateState,
 };
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -23,6 +24,7 @@ enum PanelTheme {
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub launch_at_login: bool,
+    pub automatic_updates: bool,
     panel_theme: PanelTheme,
     pub panel_transparency: u8,
     pub panel_shortcut: String,
@@ -39,6 +41,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             launch_at_login: true,
+            automatic_updates: false,
             panel_theme: PanelTheme::default(),
             panel_transparency: 24,
             panel_shortcut: "Alt+X".into(),
@@ -232,6 +235,8 @@ pub fn save_settings(
         shortcut_error: None,
         startup_error: None,
     };
+    app.state::<UpdateState>()
+        .set_automatic(data.settings.automatic_updates);
     Ok(data.clone())
 }
 
@@ -273,6 +278,22 @@ mod tests {
             !serde_json::from_str::<Preferences>(&saved)
                 .unwrap()
                 .launch_at_login
+        );
+    }
+
+    #[test]
+    fn automatic_updates_are_opt_in_and_persist() {
+        let existing: Preferences = serde_json::from_str(r#"{"panelShortcut":"Alt+K"}"#).unwrap();
+        assert!(!existing.automatic_updates);
+        let enabled = Preferences {
+            automatic_updates: true,
+            ..existing
+        };
+        let saved = serde_json::to_string(&enabled).unwrap();
+        assert!(
+            serde_json::from_str::<Preferences>(&saved)
+                .unwrap()
+                .automatic_updates
         );
     }
 

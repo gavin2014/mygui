@@ -92,18 +92,30 @@ pub fn request_capture(app: &AppHandle) {
         width: size.width,
         height: size.height,
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let frame_task = tauri::async_runtime::spawn_blocking(move || {
         if panel_was_visible || capture_was_visible {
             // Wait for the compositor to apply the hide before sampling the desktop.
             unsafe {
                 let _ = windows::Win32::Graphics::Dwm::DwmFlush();
             }
         }
-        let result = capture_frame(info, position.x, position.y).and_then(|frame| {
-            crate::tool_window(&app, "capture").map_err(|error| error.to_string())?;
-            Ok(frame)
-        });
+        capture_frame(info, position.x, position.y)
+    });
+    let window_app = app.clone();
+    let window_task = tauri::async_runtime::spawn_blocking(move || {
+        crate::tool_window(&window_app, "capture").map(|_| ())
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let frame = frame_task
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|frame| frame);
+        let window = window_task
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|window| window.map_err(|error| error.to_string()));
+        let result = frame.and_then(|frame| window.map(|_| frame));
         let dispatcher = app.clone();
         let _ = app.run_on_main_thread(move || {
             let state = dispatcher.state::<CaptureState>();

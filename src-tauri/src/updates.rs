@@ -1,9 +1,10 @@
 use reqwest::{header, redirect, Client, Response, StatusCode};
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{cmp::Ordering, time::Duration};
-use tauri::{async_runtime, ipc::Channel, AppHandle, State, WebviewWindow};
+use std::{cmp::Ordering, future::Future, time::Duration};
+use tauri::{async_runtime, ipc::Channel, AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_updater::UpdaterExt;
+use tokio::{sync::watch, time};
 
 const REPOSITORY: &str = "gavin2014/mygui";
 const INSTALLER: &str = "mygui-windows-x64-setup.exe";
@@ -14,9 +15,81 @@ const MAX_RELEASE_BYTES: usize = 1024 * 1024;
 const LATEST_RELEASE_PAGE: &str = "https://github.com/gavin2014/mygui/releases/latest";
 const JSON_ACCEPT: &str = "application/vnd.github+json";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+const AUTOMATIC_CHECK_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
+const CAN_INSTALL: bool = cfg!(all(target_os = "windows", target_arch = "x86_64"));
 
 #[derive(Default)]
-pub struct UpdateState(async_runtime::Mutex<()>);
+pub struct UpdateState {
+    busy: async_runtime::Mutex<()>,
+    automatic: watch::Sender<bool>,
+}
+
+impl UpdateState {
+    pub fn set_automatic(&self, enabled: bool) {
+        self.automatic.send_if_modified(|current| {
+            let changed = *current != enabled;
+            *current = enabled;
+            changed
+        });
+    }
+}
+
+pub fn start_automatic_checks(app: &AppHandle, enabled: bool) {
+    if !CAN_INSTALL {
+        return;
+    }
+    let state = app.state::<UpdateState>();
+    state.set_automatic(enabled);
+    let automatic = state.automatic.subscribe();
+    let app = app.clone();
+    async_runtime::spawn(async move {
+        schedule_automatic_checks(automatic, |automatic| check_automatically(&app, automatic))
+            .await;
+    });
+}
+
+async fn schedule_automatic_checks<F>(
+    mut automatic: watch::Receiver<bool>,
+    mut check: impl FnMut(watch::Receiver<bool>) -> F,
+) where
+    F: Future<Output = ()>,
+{
+    while automatic.wait_for(|enabled| *enabled).await.is_ok() {
+        let next_check = time::Instant::now() + AUTOMATIC_CHECK_INTERVAL;
+        check(automatic.clone()).await;
+        tokio::select! {
+            biased;
+            change = automatic.changed() => {
+                if change.is_err() {
+                    break;
+                }
+            },
+            _ = time::sleep_until(next_check) => {},
+        }
+    }
+}
+
+async fn check_automatically(app: &AppHandle, mut automatic: watch::Receiver<bool>) {
+    let state = app.state::<UpdateState>();
+    let prepare = async {
+        let busy = state.busy.lock().await;
+        (busy, download_latest_update(app).await)
+    };
+    let (_busy, result) = tokio::select! {
+        biased;
+        _ = automatic.changed() => return,
+        result = prepare => result,
+    };
+    if let Ok(Some(downloaded)) = result {
+        let _ = async_runtime::spawn_blocking(move || {
+            // A settings change still cancels the update until installation starts.
+            if *automatic.borrow() && automatic.has_changed().is_ok_and(|changed| !changed) {
+                let _ = downloaded.install();
+            }
+        })
+        .await;
+    }
+}
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -293,7 +366,7 @@ pub async fn check_for_update(
 ) -> Result<UpdateCheck, String> {
     ensure_main_window(&window)?;
     let _busy = state
-        .0
+        .busy
         .try_lock()
         .map_err(|_| "更新正在进行，请稍后重试。")?;
     let source = ReleaseSource::new()?;
@@ -320,10 +393,10 @@ pub async fn install_update(
 ) -> Result<(), String> {
     ensure_main_window(&window)?;
     let _busy = state
-        .0
+        .busy
         .try_lock()
         .map_err(|_| "更新正在进行，请稍后重试。")?;
-    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+    if !CAN_INSTALL {
         return Err("应用内更新仅支持 Windows x64。".into());
     }
     let source = ReleaseSource::new()?;
@@ -335,6 +408,49 @@ pub async fn install_update(
     if next.to_string() != version {
         return Err(changed());
     }
+    let downloaded = download_update(&app, &source, &release, &next, |event| {
+        let _ = progress.send(event);
+    })
+    .await?;
+    let _ = progress.send(UpdateProgress::Installing);
+    async_runtime::spawn_blocking(move || downloaded.install())
+        .await
+        .map_err(|_| "安装更新时发生错误。")?
+}
+
+struct DownloadedUpdate {
+    update: tauri_plugin_updater::Update,
+    bytes: Vec<u8>,
+}
+
+impl DownloadedUpdate {
+    fn install(self) -> Result<(), String> {
+        self.update
+            .install(self.bytes)
+            .map_err(|error| format!("无法安装更新：{error}"))
+    }
+}
+
+async fn download_latest_update(app: &AppHandle) -> Result<Option<DownloadedUpdate>, String> {
+    let source = ReleaseSource::new()?;
+    let Some(release) = source.latest_release().await? else {
+        return Ok(None);
+    };
+    let Some(version) = release.newer_version(&app.package_info().version)? else {
+        return Ok(None);
+    };
+    download_update(app, &source, &release, &version, |_| {})
+        .await
+        .map(Some)
+}
+
+async fn download_update(
+    app: &AppHandle,
+    source: &ReleaseSource,
+    release: &Release,
+    version: &Version,
+    mut progress: impl FnMut(UpdateProgress),
+) -> Result<DownloadedUpdate, String> {
     let installer = release.asset(INSTALLER, MAX_INSTALLER_BYTES)?;
     let signature = source
         .download(
@@ -346,29 +462,25 @@ pub async fn install_update(
         .await?;
     let signature = std::str::from_utf8(&signature).map_err(|_| "更新签名格式无效。")?;
     let update = signed_update(
-        &app,
-        &version,
+        app,
+        &version.to_string(),
         &asset_url(release.tag(), &installer.name),
         signature,
     )?;
 
     let mut last_percent = 0;
-    let _ = progress.send(UpdateProgress::Downloading { percent: 0 });
+    progress(UpdateProgress::Downloading { percent: 0 });
     let bytes = source
         .download(&release.tag_name, installer, MAX_INSTALLER_BYTES, |bytes| {
             let total = installer.size.unwrap_or(MAX_INSTALLER_BYTES);
             let percent = (bytes * 100 / total) as u8;
             if percent != last_percent {
                 last_percent = percent;
-                let _ = progress.send(UpdateProgress::Downloading { percent });
+                progress(UpdateProgress::Downloading { percent });
             }
         })
         .await?;
-    let _ = progress.send(UpdateProgress::Installing);
-    async_runtime::spawn_blocking(move || update.install(bytes))
-        .await
-        .map_err(|_| "安装更新时发生错误。")?
-        .map_err(|error| format!("无法安装更新：{error}"))
+    Ok(DownloadedUpdate { update, bytes })
 }
 
 fn signed_update<R: tauri::Runtime>(
@@ -396,6 +508,44 @@ fn signed_update<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn automatic_checks_run_on_enable_and_repeat_every_two_hours() {
+        let state = UpdateState::default();
+        let (checked, mut checks) = tokio::sync::mpsc::unbounded_channel();
+        let scheduler = tokio::spawn(schedule_automatic_checks(
+            state.automatic.subscribe(),
+            move |_| {
+                checked.send(time::Instant::now()).unwrap();
+                std::future::ready(())
+            },
+        ));
+        time::advance(AUTOMATIC_CHECK_INTERVAL).await;
+        assert!(checks.try_recv().is_err());
+
+        let enabled_at = time::Instant::now();
+        state.set_automatic(true);
+        assert_eq!(checks.recv().await.unwrap(), enabled_at);
+
+        time::advance(AUTOMATIC_CHECK_INTERVAL / 2).await;
+        state.set_automatic(true);
+        tokio::task::yield_now().await;
+        assert!(checks.try_recv().is_err());
+        assert_eq!(
+            checks.recv().await.unwrap() - enabled_at,
+            AUTOMATIC_CHECK_INTERVAL
+        );
+
+        state.set_automatic(false);
+        time::advance(AUTOMATIC_CHECK_INTERVAL * 2).await;
+        assert!(checks.try_recv().is_err());
+
+        let enabled_at = time::Instant::now();
+        state.set_automatic(true);
+        assert_eq!(checks.recv().await.unwrap(), enabled_at);
+        drop(state);
+        scheduler.await.unwrap();
+    }
 
     #[test]
     fn only_offers_newer_stable_releases() {

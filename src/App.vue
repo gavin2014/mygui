@@ -28,6 +28,7 @@ const aesKey = ref('');
 const aesIv = ref('');
 const settings = ref<Preferences>({
   launchAtLogin: true,
+  automaticUpdates: false,
   panelTheme: 'dark',
   panelTransparency: 24,
   panelShortcut: 'Alt+X', pinShortcut: 'F3', captureShortcut: 'Ctrl+Shift+A',

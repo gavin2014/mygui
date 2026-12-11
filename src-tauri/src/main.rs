@@ -96,6 +96,10 @@ fn main() {
         .setup(|app| {
             let state =
                 settings::SettingsState::load(app.handle()).map_err(std::io::Error::other)?;
+            let automatic_updates = state
+                .preferences()
+                .map_err(std::io::Error::other)?
+                .automatic_updates;
             app.manage(state);
             app.manage(launcher::LauncherState::load(app.handle()));
             launcher::track_foreground();
@@ -140,6 +144,7 @@ fn main() {
             {
                 show_panel(app.handle());
             }
+            updates::start_automatic_checks(app.handle(), automatic_updates);
             Ok(())
         })
         .on_window_event(|window, event| {

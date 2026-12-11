@@ -5,6 +5,7 @@ export type PanelAppearance = {
 
 export type Preferences = PanelAppearance & {
   launchAtLogin: boolean;
+  automaticUpdates: boolean;
   panelShortcut: string;
   pinShortcut: string;
   captureShortcut: string;

@@ -6,6 +6,7 @@ import { messageOf } from './types';
 type UpdateCheck = { status: 'noRelease' | 'upToDate' } | { status: 'available'; version: string };
 type UpdateProgress = { stage: 'downloading'; percent: number } | { stage: 'installing' };
 
+const automaticUpdates = defineModel<boolean>('automaticUpdates', { required: true });
 const currentVersion = ref('');
 const nextVersion = ref('');
 const busy = ref(false);
@@ -64,9 +65,14 @@ function install() {
 <template>
   <div class="setting-group update-settings">
     <h2>版本更新 <span v-if="currentVersion" class="setting-note">v{{ currentVersion }}</span></h2>
+    <label class="checkbox-setting">
+      <input v-model="automaticUpdates" type="checkbox" aria-describedby="automatic-updates-note">
+      <span>自动更新</span>
+    </label>
+    <p id="automatic-updates-note" class="setting-note">开启并保存后，随手台运行时每两小时检查 GitHub Releases。发现正式新版本会自动下载安装，安装时应用会暂时退出并重新启动。</p>
     <div class="update-actions">
-      <button class="text-button" :disabled="busy" @click="check">检查更新</button>
-      <button v-if="nextVersion" class="primary-button" :disabled="busy" @click="install">下载并安装</button>
+      <button type="button" class="text-button" :disabled="busy" @click="check">检查更新</button>
+      <button v-if="nextVersion" type="button" class="primary-button" :disabled="busy" @click="install">下载并安装</button>
     </div>
     <p v-if="status" class="setting-note" role="status">{{ status }}</p>
     <p v-if="error" class="feedback error" role="alert">{{ error }}</p>

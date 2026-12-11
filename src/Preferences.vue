@@ -70,7 +70,7 @@ async function save() {
         <p id="transparency-note" class="setting-note">拖动即时预览，0% 为不透明。</p>
       </div>
       <div class="setting-group">
-        <label class="startup-setting">
+        <label class="checkbox-setting">
           <input v-model="draft.launchAtLogin" type="checkbox" aria-describedby="startup-note">
           <span>开机启动</span>
         </label>
@@ -135,10 +135,10 @@ async function save() {
           </div>
         </template>
       </div>
+      <UpdatePreferences v-model:automatic-updates="draft.automaticUpdates" />
       <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
       <button class="primary-button" type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
     </form>
-    <UpdatePreferences />
   </section>
 </template>
 
